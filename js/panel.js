@@ -1614,18 +1614,21 @@ async function viewMyEvents() {
   $('#view').innerHTML = `
     <div class="row" style="justify-content:space-between;margin-bottom:14px">
       <h1 style="margin:0">Mis álbumes</h1>
-      <div class="row"><button class="btn" id="join">Sumarme a un evento</button><button class="btn primary" id="new">＋ Álbum nuevo</button></div>
+      <div class="row"><button class="btn" id="join">Sumarme a un evento</button><button class="btn" id="new-dlv" title="Entregá a tu cliente un trabajo que ya cobraste, sin marca de agua">📦 Entrega privada</button><button class="btn primary" id="new">＋ Álbum nuevo</button></div>
     </div>
     ${evs.length ? (([open, hist]) => `${open.length ? `<div class="events-grid">${open.map(ev => panelEventCard(ev)).join('')}</div>` : '<div class="card"><div class="empty">No tenés álbumes abiertos. Creá uno nuevo para subir fotos.</div></div>'}
       ${hist.length ? `<h2 style="margin-top:26px">📦 Historial</h2><p class="muted small" style="margin-top:-6px">Álbumes cerrados: se ven en la web con fotos de muestra y no ocupan tu lugar de álbum.</p>
         <div class="events-grid">${hist.map(ev => panelEventCard(ev)).join('')}</div>` : ''}`)([evs.filter(ev => !ev.mySet?.originalsDeleted), evs.filter(ev => ev.mySet?.originalsDeleted)])
       : `<div class="card"><div class="empty">Todavía no estás en ningún evento.<br>Creá uno nuevo o sumate a un evento general.</div></div>`}`;
   $('#new').onclick = () => eventDialog(null);
+  $('#new-dlv').onclick = () => (myRules().deliveries > 0 ? eventDialog(null, null, { delivery: true })
+    : toast('Las entregas privadas están en los planes pagos (desde Profesional Lite).', 'error'));
   $('#join').onclick = joinDialog;
   $$('[data-share]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); shareEvent(evs.find(x => x.id === b.dataset.share)); });
 }
 
 function statusPill(ev) {
+  if (ev.delivery) return '<span class="pill accent" title="Solo con el link y la clave">🔒 Entrega privada</span>';
   if (ev.status === 'removed') return '<span class="pill">Eliminado por el fotógrafo</span>';
   if (ev.status !== 'published' && ev.publishMode === 'scheduled' && ev.publishAt) return `<span class="pill accent" title="Se publica solo">📅 Se publica el ${esc(fmtWhen(ev.publishAt.toMillis?.() || 0))}</span>`;
   if (ev.status !== 'published' && ev.publishMode === 'afterUpload') return '<span class="pill accent" title="Se publica solo cuando termine la subida">⏳ Se publica al terminar la subida</span>';
@@ -1636,7 +1639,7 @@ function panelEventCard(ev, extra = {}) {
   const mine = ev.createdBy === S.user.uid && ev.kind === 'own';
   return `
     <a class="event-card" href="#/evento/${ev.id}">
-      <button class="card-share" data-share="${ev.id}" title="Compartir" aria-label="Compartir">🔗</button>
+      ${ev.delivery ? '' : `<button class="card-share" data-share="${ev.id}" title="Compartir" aria-label="Compartir">🔗</button>`}
       ${coverHtml(ev, statusPill(ev))}
       <div class="body">
         <span class="date">${esc(fmtDate(ev.date))}</span>
@@ -1671,7 +1674,8 @@ let mySets = { at: 0, map: new Map() };
 async function loadMySets(force = false) {
   if (!force && Date.now() - mySets.at < 60_000) return mySets.map;
   const es = await getDocs(query(collection(db, 'events'), where('photographerUids', 'array-contains', S.user.uid), limit(500))).catch(() => null);
-  const ids = (es?.docs || []).map(d => d.id);
+  // Las entregas privadas tienen su propio cupo: no cuentan para el de los álbumes de venta.
+  const ids = (es?.docs || []).filter(d => !d.data().delivery).map(d => d.id);
   const sets = await Promise.all(ids.map(id => getDoc(doc(db, 'events', id, 'sets', S.user.uid)).then(x => x.data() || null).catch(() => null)));
   mySets = { at: Date.now(), map: new Map(ids.map((id, i) => [id, sets[i]])) };
   return mySets.map;
@@ -1854,17 +1858,24 @@ function eventDialog(ev, onSaved, opts = {}) {
   ev = ev || { name: '', date: opts.upcoming ? '' : todayIso(), location: '', tagIds: [], status: needsVerify() ? 'draft' : 'published', openToJoin: general, coverUrl: '' };
   const tax = S.tax;
   const sel = new Set(ev.tagIds || []);
-  const dlg = openDialog(isNew ? (general ? 'Nuevo evento general' : opts.upcoming ? 'Tu próximo evento' : 'Nuevo álbum') : 'Editar evento', `
+  // Entrega privada: un trabajo ya cobrado (casamiento, 15…) que se entrega con link y clave, sin marca de agua ni venta.
+  const canDeliver = myRules().deliveries > 0;
+  const kindPick = isNew && !general && !opts.upcoming;
+  const dlg = openDialog(isNew ? (general ? 'Nuevo evento general' : opts.upcoming ? 'Tu próximo evento' : opts.delivery ? 'Nueva entrega privada' : 'Nuevo álbum') : ev.delivery ? 'Editar entrega' : 'Editar evento', `
+    ${kindPick ? `<div class="field"><span>¿Para qué es?</span>
+      <label class="check"><input type="radio" name="ev-kind" value="sale" ${opts.delivery ? '' : 'checked'}> <span>📸 <strong>Para vender</strong> <span class="muted small">— público, con marca de agua (deportes, eventos abiertos)</span></span></label>
+      <label class="check"><input type="radio" name="ev-kind" value="delivery" ${opts.delivery && canDeliver ? 'checked' : ''} ${canDeliver ? '' : 'disabled'}> <span>📦 <strong>Entrega privada a mi cliente</strong> <span class="muted small">— un trabajo que ya cobraste (casamiento, 15, bautismo…): sin marca de agua, con link y clave, no aparece en el sitio</span>${canDeliver ? '' : ' <a class="pill" href="#/web" data-close>🔒 En planes pagos</a>'}</span></label>
+    </div>` : ''}
     <label class="field">Nombre<input type="text" id="ev-name" required maxlength="100" value="${esc(ev.name)}" placeholder="Ej: Talleres vs Empalme — 5ta división">
-      <span class="hint">🔎 Escribí bien los nombres de los equipos, el torneo o la carrera: con ese nombre el álbum aparece en Google y más gente lo encuentra.</span>
+      <span class="hint sale-only">🔎 Escribí bien los nombres de los equipos, el torneo o la carrera: con ese nombre el álbum aparece en Google y más gente lo encuentra.</span>
       <span class="hint hidden" id="ev-name-warn" style="color:var(--warn)">Es muy corto: sumá los equipos o el nombre de la carrera (ej: "Talleres vs Empalme — 5ta").</span></label>
     <div class="grid2">
       <label class="field">Fecha<input type="date" id="ev-date" required value="${esc(ev.date)}">
-        <span class="hint">Podés crear eventos futuros: aparecen en "Próximos eventos" y en el calendario, y la gente puede activar 🔔 para que le avisemos cuando subas las fotos.</span></label>
+        <span class="hint sale-only">Podés crear eventos futuros: aparecen en "Próximos eventos" y en el calendario, y la gente puede activar 🔔 para que le avisemos cuando subas las fotos.</span></label>
       <label class="field">Localidad<input type="text" id="ev-city" maxlength="80" required value="${esc(ev.city || '')}" placeholder="Empezá a escribir y elegí de la lista"></label>
     </div>
     <label class="field">Lugar (opcional)<input type="text" id="ev-loc" maxlength="100" value="${esc(ev.city ? ev.venue || '' : ev.location || '')}" placeholder="Ej: Cancha de Querandí, Hipódromo, Parque Independencia"></label>
-    <div class="field"><span>Instagram de los equipos, clubes o la carrera (opcional)</span>
+    <div class="field sale-only"><span>Instagram de los equipos, clubes o la carrera (opcional)</span>
       <div class="pills" id="ev-ig-pills"></div>
       <div class="row" style="margin-top:4px"><input type="text" id="ev-ig" list="ev-ig-list" maxlength="80" autocapitalize="none" autocomplete="off" placeholder="@clubtalleres" style="max-width:260px"><button type="button" class="btn sm" id="ev-ig-add">Agregar</button></div>
       <datalist id="ev-ig-list"></datalist>
@@ -1886,18 +1897,27 @@ function eventDialog(ev, onSaved, opts = {}) {
           ${ev.coverUrl ? '<button type="button" class="btn sm ghost" id="ev-cover-rm">Quitar</button>' : ''}</div>
         <span class="hint">${ev.coverUrl ? 'Portada elegida por vos.' : 'Si no elegís una, usamos una de tus fotos.'} La elegida se ve sin marca de agua y la podés encuadrar.</span>`}
     </div>
-    ${isNew && !general ? `<label class="field" style="max-width:260px">Precio por foto (ARS)<input type="number" id="ev-price" min="1" step="1" inputmode="numeric" required value="${(S.profile.defaults?.price || 0) > 0 ? S.profile.defaults.price : ''}" placeholder="Ej: 2500">
+    ${isNew && !general ? `<label class="field sale-only" style="max-width:260px">Precio por foto (ARS)<input type="number" id="ev-price" min="1" step="1" inputmode="numeric" required value="${(S.profile.defaults?.price || 0) > 0 ? S.profile.defaults.price : ''}" placeholder="Ej: 2500">
       <span class="hint">${(S.profile.defaults?.price || 0) > 0 ? 'Es el que usaste la última vez. Lo podés cambiar.' : 'Sin precio no se puede publicar ni vender.'} Los packs y demás opciones, en el álbum.</span></label>` : ''}
-    ${pubModeHtml(ev)}
+    <div class="sale-only">${pubModeHtml(ev)}</div>
     <label class="field hidden">Estado<select id="ev-status"><option value="draft" ${ev.status !== 'published' ? 'selected' : ''}>Borrador (no visible al público)</option><option value="published" ${ev.status === 'published' ? 'selected' : ''}>Publicado (ya tiene link para compartir)</option></select></label>
     ${general ? '<p class="muted small" style="margin:0">Los eventos generales siempre están abiertos para que se sumen fotógrafos.</p>'
-      : `<label class="check"><input type="checkbox" id="ev-open" ${ev.openToJoin ? 'checked' : ''}> Permitir que otros fotógrafos se sumen a este evento</label>`}
+      : `<label class="check sale-only"><input type="checkbox" id="ev-open" ${ev.openToJoin ? 'checked' : ''}> Permitir que otros fotógrafos se sumen a este evento</label>`}
+    <p class="muted small dlv-only hidden" style="margin:0">🔒 Al crearla elegís el link y la clave para tu cliente. Se ve sin marca de agua, se descarga en calidad original y tiene búsqueda por selfie.</p>
   `, `<button class="btn" data-close>Cancelar</button><button class="btn primary" id="ev-save">${isNew ? 'Crear' : 'Guardar'}</button>`);
+  const isDlv = () => (kindPick ? $('input[name=ev-kind]:checked', dlg)?.value === 'delivery' : !!ev.delivery);
+  const applyKind = () => {
+    $$('.sale-only', dlg).forEach(x => x.classList.toggle('hidden', isDlv()));
+    $$('.dlv-only', dlg).forEach(x => x.classList.toggle('hidden', !isDlv()));
+    $('#ev-name', dlg).placeholder = isDlv() ? 'Ej: Casamiento de Ana y Pablo' : 'Ej: Talleres vs Empalme — 5ta división';
+  };
+  $$('input[name=ev-kind]', dlg).forEach(r => r.onchange = applyKind);
+  applyKind();
 
   placeInput($('#ev-city', dlg));
   bindPubMode(dlg);
   // Nombre: aviso suave si es muy corto (no bloquea).
-  const nameWarn = () => { const v = $('#ev-name', dlg).value.trim(); $('#ev-name-warn', dlg).classList.toggle('hidden', !v || v.split(/\s+/).length >= 3); };
+  const nameWarn = () => { const v = $('#ev-name', dlg).value.trim(); $('#ev-name-warn', dlg).classList.toggle('hidden', isDlv() || !v || v.split(/\s+/).length >= 3); };
   $('#ev-name', dlg).addEventListener('blur', nameWarn);
   // Instagram de equipos / clubes / carrera: chips. Sugerencias: solo los que ya usó este fotógrafo en sus álbumes.
   const igs = new Set(ev.igTags || []);
@@ -1992,7 +2012,8 @@ function eventDialog(ev, onSaved, opts = {}) {
     // "location" (lo que se muestra en todos lados) = lugar + localidad, sin repetir la ciudad si ya está en el lugar.
     const cityName = city.split(',')[0];
     const loc = !venue ? city : normalize(venue).includes(normalize(cityName)) ? venue : `${venue}, ${city}`;
-    const pub = readPubMode(dlg);
+    const dlv = isDlv();
+    const pub = dlv ? { mode: 'draft', status: 'draft', at: null } : readPubMode(dlg); // una entrega nunca se publica
     if (pub.error) return toast(pub.error, 'error');
     $('#ev-status', dlg).value = pub.status;
     if (pub.mode !== 'draft' && ev?.status !== 'published' && !await requireVerified()) return;
@@ -2001,23 +2022,23 @@ function eventDialog(ev, onSaved, opts = {}) {
       name, date, location: loc, venue, city, tagIds: [...sel].filter(id => tax.tagById.has(id)),
       coverUrl: $('#ev-cover', dlg).value.trim(),
       status: pub.status,
-      publishMode: pub.status === 'published' ? null : pub.mode, publishAt: pub.at,
-      openToJoin: general ? true : $('#ev-open', dlg).checked,
+      publishMode: dlv || pub.status === 'published' ? null : pub.mode, publishAt: pub.at,
+      openToJoin: general ? true : !dlv && $('#ev-open', dlg).checked,
       searchTokens: searchTokens(name, loc, ...tagNames),
-      igTags: [...igs],
+      igTags: dlv ? [] : [...igs],
       updatedAt: serverTimestamp(),
     };
     // Sin precio no se publica: en un álbum nuevo se pide acá; al publicar uno existente, se mira el precio del álbum.
-    const price = isNew && !general ? Math.round(Number($('#ev-price', dlg).value) || 0) : 0;
-    if (isNew && !general && pub.mode !== 'draft' && !(price > 0)) return toast('Poné el precio por foto para publicar el álbum (o elegí "Borrador").', 'error');
-    if (!isNew && pub.mode !== 'draft' && ev.status !== 'published' && !await hasPrice(ev)) return;
+    const price = isNew && !general && !dlv ? Math.round(Number($('#ev-price', dlg).value) || 0) : 0;
+    if (isNew && !general && !dlv && pub.mode !== 'draft' && !(price > 0)) return toast('Poné el precio por foto para publicar el álbum (o elegí "Borrador").', 'error');
+    if (!isNew && !dlv && pub.mode !== 'draft' && ev.status !== 'published' && !await hasPrice(ev)) return;
     const btn = $('#ev-save', dlg); btn.disabled = true;
     try {
       if (isNew) {
         const ref = doc(collection(db, 'events'));
         const b = writeBatch(db);
         b.set(ref, {
-          ...data, kind: general ? 'general' : 'own', createdBy: S.user.uid,
+          ...data, kind: general ? 'general' : 'own', createdBy: S.user.uid, ...(dlv ? { delivery: true } : {}),
           photographerUids: general ? [] : [S.user.uid], createdAt: serverTimestamp(),
         });
         if (!general) b.set(doc(db, 'events', ref.id, 'sets', S.user.uid), { ...newSetData(), ...(price > 0 ? { price } : {}) });
@@ -2025,6 +2046,7 @@ function eventDialog(ev, onSaved, opts = {}) {
         await b.commit();
         if (!general && price > 0) S.profile.defaults = { ...(S.profile.defaults || {}), price };
         dlg.close();
+        if (dlv) { toast('Entrega creada. Elegí el link y la clave para tu cliente.'); location.hash = `#/evento/${ref.id}`; return; }
         toast(pub.mode === 'scheduled' ? `Álbum creado: se publica solo el ${fmtWhen(pub.at.toMillis())}` : pub.mode === 'afterUpload' ? 'Álbum creado: se publica solo cuando termines de subir las fotos' : pub.mode === 'draft' ? 'Álbum creado como borrador' : 'Álbum creado y publicado');
         location.hash = `#/evento/${ref.id}${general ? '' : '?nuevo=1'}`;
       } else {
@@ -2042,6 +2064,7 @@ async function viewEvent(id) {
   const snap = await getDoc(doc(db, 'events', id));
   if (!snap.exists()) { $('#view').innerHTML = '<div class="empty">Evento no encontrado.</div>'; return; }
   const ev = { id, ...snap.data() };
+  if (ev.delivery) return viewDelivery(ev);
   const me = S.user.uid;
   const member = (ev.photographerUids || []).includes(me);
   if (member && !S.isSuper) await loadMySets();
@@ -2211,7 +2234,7 @@ async function viewEvent(id) {
   // Plan Gratis: 1 álbum activo a la vez. Si ya tiene otro, no puede subir acá.
   if (isFreePlan(S.profile) && !setActive(mySet)) {
     getDocs(query(collection(db, 'events'), where('photographerUids', 'array-contains', me), limit(300))).then(async snap => {
-      const others = snap.docs.filter(d => d.id !== id);
+      const others = snap.docs.filter(d => d.id !== id && !d.data().delivery);
       const sets = await Promise.all(others.map(d => getDoc(doc(db, 'events', d.id, 'sets', me)).then(x => x.data() || null).catch(() => null)));
       const i = sets.findIndex(setActive);
       // Álbumes de prueba (los da el superadmin): mientras estén vigentes puede tener más de uno activo.
@@ -2353,6 +2376,137 @@ function closeAlbumDialog(ev, reload) {
     try { const r = await apiPost(`/events/${ev.id}/close`); dlg.close(); toast(`Álbum cerrado. Quedaron ${r.kept ?? 10} fotos de muestra en tu historial.`); reload(); }
     catch (err) { e.target.disabled = false; e.target.textContent = '📦 Cerrar álbum'; toast(errMsg(err), 'error'); }
   };
+}
+
+// ================================================================ entrega privada (panel del fotógrafo)
+// Álbum para entregar un trabajo ya cobrado: link corto + clave (los guarda el Worker), subida sin marca de agua y vencimiento.
+async function viewDelivery(ev) {
+  const id = ev.id, owner = ev.createdBy;
+  const canEdit = S.isSuper || owner === S.user.uid;
+  const set = (await getDoc(doc(db, 'events', id, 'sets', owner)).catch(() => null))?.data() || null;
+  const r = myRules();
+  const until = setUntil(set);
+  const daysLeft = until ? Math.ceil((until - Date.now()) / 86400000) : 0;
+  $('#view').innerHTML = `
+    <a href="${S.isSuper ? '#/admin/eventos' : '#/eventos'}" class="muted small" style="text-decoration:none">← Volver</a>
+    <div class="card" style="margin-top:10px">
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div>
+          <div class="row" style="margin-bottom:6px">${statusPill(ev)}</div>
+          <h1 style="margin-bottom:4px">${esc(ev.name)}</h1>
+          <div class="muted">${esc(fmtDate(ev.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}${ev.location ? ` · 📍 ${esc(ev.location)}` : ''}</div>
+          <div class="small" style="margin-top:6px">${set?.photoCount ? `📷 ${set.photoCount.toLocaleString('es-AR')} fotos · ` : ''}${until
+            ? (daysLeft > 0 ? `⏳ Disponible hasta el ${esc(fmtDate(new Date(until).toISOString().slice(0, 10)))} (${daysLeft} día${daysLeft === 1 ? '' : 's'})` : '⛔ Venció: el cliente ya no la puede ver')
+            : `⏳ Queda disponible ${r.deliveryMonths || 0} meses desde la primera foto que subas`}</div>
+        </div>
+        ${canEdit ? '<div class="row"><button class="btn sm" id="dv-edit">Editar</button></div>' : ''}
+      </div>
+    </div>
+    <div class="card stack" id="dv-access"></div>
+    <div id="set-photos"></div>
+    <div class="row end" style="margin-top:14px">${canEdit ? '<button class="btn danger" id="dv-del">🗑️ Eliminar entrega</button>' : ''}</div>`;
+  const reload = () => viewEvent(id);
+  $('#dv-edit')?.addEventListener('click', () => eventDialog(ev, reload));
+  drawDeliveryAccess(ev, canEdit);
+  if (set) {
+    mountPhotos($('#set-photos'), { ev, set, uid: owner, profile: S.profile, settings: S.settings })
+      .catch(e => { $('#set-photos').innerHTML = `<div class="notice danger">${esc(errMsg(e))}</div>`; });
+  }
+  $('#dv-del')?.addEventListener('click', async e => {
+    if (!confirm(`¿Eliminar la entrega "${ev.name}"? Se borran todas sus fotos y el link deja de funcionar. No se puede deshacer.`)) return;
+    const b = e.target; b.disabled = true; b.textContent = 'Eliminando…';
+    try {
+      for (let i = 0; i < 40; i++) { const res = await apiPost(`/delivery/${id}/delete`); if (res.done) break; }
+      toast('Entrega eliminada'); location.hash = '#/eventos';
+    } catch (err) { b.disabled = false; b.textContent = '🗑️ Eliminar entrega'; toast(errMsg(err), 'error'); }
+  });
+}
+
+// Link y clave del cliente. La clave no se puede volver a ver (se guarda cifrada): se muestra solo al ponerla.
+function drawDeliveryAccess(ev, canEdit, justSet = null) {
+  const box = $('#dv-access');
+  if (!box) return;
+  const host = 'ver.quieromisfotos.com.ar/a/';
+  const has = !!ev.deliverySlug;
+  const form = () => `
+    <form class="stack" id="dv-form" style="gap:8px">
+      <label class="field" style="margin:0">Link para tu cliente
+        <div class="row" style="gap:4px;flex-wrap:nowrap"><span class="muted small" style="white-space:nowrap">${host}</span><input type="text" id="dv-slug" maxlength="40" autocapitalize="none" autocomplete="off" value="${esc(ev.deliverySlug || slugify(ev.name))}" style="min-width:0"></div>
+        <span class="hint">Corto y fácil de dictar o poner en una tarjeta. Ej: ana-y-pablo, sofi-15.</span></label>
+      <label class="field" style="margin:0">${has ? 'Clave nueva' : 'Clave'}
+        <input type="text" id="dv-pass" maxlength="40" autocapitalize="none" autocomplete="off" placeholder="Ej: anaypablo2026" ${has ? '' : 'required'}>
+        <span class="hint">${has ? 'Dejala vacía para mantener la actual. Si la cambiás, quienes ya habían entrado tienen que ponerla de nuevo.' : 'Mínimo 6 caracteres. Se la pasás a tu cliente (y a los invitados, si querés que también entren).'}</span></label>
+      <div class="row"><button class="btn primary" id="dv-save">${has ? 'Guardar cambios' : 'Guardar link y clave'}</button>${has ? '<button type="button" class="btn ghost" id="dv-cancel">Cancelar</button>' : ''}</div>
+    </form>`;
+  if (!has) {
+    box.innerHTML = `<h2 style="margin:0">🔒 Acceso de tu cliente</h2>
+      <p class="muted small" style="margin:0">Elegí el link y la clave. El álbum no aparece en el sitio ni en Google: solo entra quien tenga los dos.</p>
+      ${canEdit ? form() : '<p class="muted">Todavía no tiene link.</p>'}`;
+  } else {
+    const url = `https://${host}${ev.deliverySlug}`;
+    const share = justSet?.pass ? `¡Hola! Ya están las fotos de ${ev.name} 📸\nEntrá acá: ${url}\nClave: ${justSet.pass}` : '';
+    box.innerHTML = `<h2 style="margin:0">🔒 Acceso de tu cliente</h2>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+        <a href="${esc(url)}" target="_blank" rel="noopener" style="font-size:1.15rem;font-weight:700;word-break:break-all">${esc(url.replace('https://', ''))}</a>
+        <button type="button" class="btn sm" id="dv-copy">Copiar link</button>
+      </div>
+      ${justSet?.pass ? `<div class="notice ok small stack" style="margin:0;gap:6px"><span>✅ Listo. La clave es <strong style="font-size:1.05rem">${esc(justSet.pass)}</strong> — anotala: por seguridad no la vamos a poder mostrar de nuevo.</span>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" id="dv-copy-all">📋 Copiar link y clave</button><a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(share)}">📲 Mandar por WhatsApp</a></div></div>`
+        : '<p class="muted small" style="margin:0">La clave es la que pusiste. Si no la recordás, poné una nueva.</p>'}
+      <details class="stack"><summary><strong>🔗 Link directo</strong> <span class="muted small">— entra sin escribir la clave (para mandarle a los novios / la familia)</span></summary>
+        <p class="muted small" style="margin:6px 0">Cualquiera que tenga este link entra sin clave: mandáselo solo a tu cliente. Si cambiás la clave, deja de funcionar.</p>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" id="dv-direct">Copiar link directo</button><button type="button" class="btn sm" id="dv-direct-wa">📲 Mandar por WhatsApp</button><button type="button" class="btn sm" id="dv-open">👁️ Ver como cliente</button></div>
+      </details>
+      <details><summary><strong>🔳 Código QR</strong> <span class="muted small">— para imprimir en una tarjeta o mostrar en la fiesta</span></summary>
+        <div class="row" style="gap:10px;margin-top:8px;align-items:flex-end"><canvas id="dv-qr" width="220" height="220" style="width:160px;height:160px;border-radius:8px;background:#fff"></canvas><button type="button" class="btn sm" id="dv-qr-dl">⬇️ Descargar QR</button></div></details>
+      ${canEdit ? '<div><button type="button" class="btn sm ghost" id="dv-change">✏️ Cambiar link o clave</button></div><div id="dv-form-box"></div>' : ''}`;
+    const copy = async (text, msg) => { try { await navigator.clipboard.writeText(text); toast(msg); } catch { prompt('Copiá:', text); } };
+    $('#dv-copy', box).onclick = () => copy(url, 'Link copiado');
+    $('#dv-copy-all', box)?.addEventListener('click', () => copy(share, 'Link y clave copiados'));
+    const direct = async () => (await apiPost(`/delivery/${ev.id}/direct`)).direct;
+    $('#dv-direct', box).onclick = async () => { try { await copy(await direct(), 'Link directo copiado'); } catch (e) { toast(errMsg(e), 'error'); } };
+    $('#dv-direct-wa', box).onclick = async () => {
+      const w = window.open('', '_blank');
+      try { const d = await direct(); const msg = `¡Hola! Ya están las fotos de ${ev.name} 📸\nEntrá acá (sin clave): ${d}`; if (w) w.location = `https://wa.me/?text=${encodeURIComponent(msg)}`; else copy(msg, 'Mensaje copiado'); }
+      catch (e) { w?.close(); toast(errMsg(e), 'error'); }
+    };
+    $('#dv-open', box).onclick = async () => {
+      const w = window.open('', '_blank');
+      try { const k = new URL(await direct()).searchParams.get('k'); if (w) w.location = `index.html#/a/${ev.deliverySlug}?k=${encodeURIComponent(k)}`; } catch (e) { w?.close(); toast(errMsg(e), 'error'); }
+    };
+    box.querySelector('details:nth-of-type(2)')?.addEventListener('toggle', async e => {
+      if (!e.target.open || e.target.dataset.done) return;
+      e.target.dataset.done = '1';
+      const { qrCanvas } = await import('./panel-share.js');
+      const qr = await qrCanvas(url, 880);
+      const c = $('#dv-qr', box); c.width = qr.width; c.height = qr.height; c.getContext('2d').drawImage(qr, 0, 0);
+      $('#dv-qr-dl', box).onclick = () => qr.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `qr-${ev.deliverySlug}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); });
+    });
+    $('#dv-change', box)?.addEventListener('click', () => {
+      $('#dv-form-box', box).innerHTML = form();
+      $('#dv-change', box).classList.add('hidden');
+      $('#dv-cancel', box).onclick = () => drawDeliveryAccess(ev, canEdit);
+      bindForm();
+    });
+  }
+  function bindForm() {
+    $('#dv-form', box).onsubmit = async e => {
+      e.preventDefault();
+      const slug = slugify($('#dv-slug', box).value);
+      const pass = $('#dv-pass', box).value.trim();
+      if (!/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(slug)) return toast('El link tiene que tener entre 3 y 40 letras, números o guiones.', 'error');
+      if (!has && pass.length < 6) return toast('Poné una clave de al menos 6 caracteres.', 'error');
+      if (pass && pass.length < 6) return toast('La clave tiene que tener al menos 6 caracteres.', 'error');
+      const b = $('#dv-save', box); b.disabled = true;
+      try {
+        const res = await apiPost(`/delivery/${ev.id}/access`, { slug, ...(pass ? { password: pass } : {}) });
+        ev.deliverySlug = res.slug;
+        toast(pass ? 'Link y clave guardados' : 'Link guardado');
+        drawDeliveryAccess(ev, canEdit, pass ? { pass } : null);
+      } catch (err) { b.disabled = false; toast(errMsg(err), 'error'); }
+    };
+  }
+  if (!has && canEdit) bindForm();
 }
 
 function removeAlbumDialog(ev) {
@@ -3705,13 +3859,13 @@ async function viewAdminTags() {
 // ================================================================ superadmin: plataforma
 // Tabla de condiciones por plan (Plataforma) -> campos de settings/platform.
 const PLAN_KEYS = {
-  free: { fee: 'freeFeePercent', portfolio: 'freePortfolioLimit', totalPhotos: 'freeTotalPhotos', albums: 'freeAlbums', days: 'freeRetentionDays' },
-  lite: { price: 'litePrice', year: 'liteYearPrice', quarter: 'liteQuarterPrice', fee: 'liteFeePercent', portfolio: 'litePortfolioLimit', totalPhotos: 'liteTotalPhotos', albums: 'liteAlbums', days: 'liteRetentionDays', featured: 'liteFeatured' },
-  web: { price: 'webPrice', year: 'webYearPrice', quarter: 'webQuarterPrice', fee: 'webFeePercent', portfolio: 'webPortfolioLimit', totalPhotos: 'webTotalPhotos', albums: 'webAlbums', days: 'webRetentionDays', featured: 'webFeatured' },
+  free: { fee: 'freeFeePercent', portfolio: 'freePortfolioLimit', totalPhotos: 'freeTotalPhotos', albums: 'freeAlbums', days: 'freeRetentionDays', deliveries: 'freeDeliveries', deliveryPhotos: 'freeDeliveryPhotos', deliveryMonths: 'freeDeliveryMonths' },
+  lite: { price: 'litePrice', year: 'liteYearPrice', quarter: 'liteQuarterPrice', fee: 'liteFeePercent', portfolio: 'litePortfolioLimit', totalPhotos: 'liteTotalPhotos', albums: 'liteAlbums', days: 'liteRetentionDays', deliveries: 'liteDeliveries', deliveryPhotos: 'liteDeliveryPhotos', deliveryMonths: 'liteDeliveryMonths', featured: 'liteFeatured' },
+  web: { price: 'webPrice', year: 'webYearPrice', quarter: 'webQuarterPrice', fee: 'webFeePercent', portfolio: 'webPortfolioLimit', totalPhotos: 'webTotalPhotos', albums: 'webAlbums', days: 'webRetentionDays', deliveries: 'webDeliveries', deliveryPhotos: 'webDeliveryPhotos', deliveryMonths: 'webDeliveryMonths', featured: 'webFeatured' },
   webdomain: { price: 'webDomainPrice', setup: 'webDomainSetupPrice', year: 'webDomainYearPrice', quarter: 'webDomainQuarterPrice', fee: 'webDomainFeePercent', portfolio: 'webDomainPortfolioLimit',
-    totalPhotos: 'webDomainTotalPhotos', albums: 'webDomainAlbums', days: 'webDomainRetentionDays', featured: 'webDomainFeatured' },
+    totalPhotos: 'webDomainTotalPhotos', albums: 'webDomainAlbums', days: 'webDomainRetentionDays', deliveries: 'webDomainDeliveries', deliveryPhotos: 'webDomainDeliveryPhotos', deliveryMonths: 'webDomainDeliveryMonths', featured: 'webDomainFeatured' },
   empresa: { price: 'empresaPrice', setup: 'empresaSetupPrice', year: 'empresaYearPrice', quarter: 'empresaQuarterPrice', fee: 'empresaFeePercent', portfolio: 'empresaPortfolioLimit',
-    totalPhotos: 'empresaTotalPhotos', albums: 'empresaAlbums', days: 'empresaRetentionDays', featured: 'empresaFeatured', team: 'empresaSeats', seatPrice: 'empresaSeatPrice' },
+    totalPhotos: 'empresaTotalPhotos', albums: 'empresaAlbums', days: 'empresaRetentionDays', deliveries: 'empresaDeliveries', deliveryPhotos: 'empresaDeliveryPhotos', deliveryMonths: 'empresaDeliveryMonths', featured: 'empresaFeatured', team: 'empresaSeats', seatPrice: 'empresaSeatPrice' },
 };
 function readPlanCfg() {
   const out = {};
@@ -3927,7 +4081,7 @@ async function viewAdminPlans() {
         <h2>Planes</h2>
         <p class="muted small" style="margin:0">Fotos en total: cupo de la cuenta entre todos sus álbumes (cuentan hasta que se borran los originales). Álbumes: activos a la vez. 0 = sin tope. Los planes pagos pueden comprar packs de fotos (en Almacenamiento); Gratis no.</p>
         <div class="table-wrap"><table class="list plan-cfg">
-          <tr><th>Plan</th><th>Precio</th><th>Comisión %</th><th>Portfolio</th><th>Fotos en total</th><th>Álbumes</th><th>Días de venta</th><th>Destacado</th></tr>
+          <tr><th>Plan</th><th>Precio</th><th>Comisión %</th><th>Portfolio</th><th>Fotos en total</th><th>Álbumes</th><th>Días de venta</th><th>Entregas privadas</th><th>Destacado</th></tr>
           ${[['free', 'Gratis'], ['lite', 'Profesional Lite'], ['web', 'Profesional'], ['webdomain', 'Profesional Premium'], ['empresa', 'Empresas']].map(([id, label]) => {
             const p = planSpec(id, st);
             const num = (k, v, step = 1) => `<input type="number" data-k="${k}" min="0" step="${step}" value="${v ?? ''}">`;
@@ -3941,6 +4095,7 @@ async function viewAdminPlans() {
               <td>${num('totalPhotos', p.totalPhotos, 100)}</td>
               <td>${num('albums', p.albums)}</td>
               <td>${num('days', p.days)}</td>
+              <td><span class="hint">A la vez (0 = no tiene)</span>${num('deliveries', p.deliveries)}<span class="hint">Fotos por entrega</span>${num('deliveryPhotos', p.deliveryPhotos, 100)}<span class="hint">Meses</span>${num('deliveryMonths', p.deliveryMonths)}</td>
               <td>${id === 'free' ? '—' : `<input type="checkbox" data-k="featured" ${p.featured ? 'checked' : ''}>`}</td></tr>`;
           }).join('')}
         </table></div>

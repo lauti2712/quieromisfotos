@@ -342,11 +342,11 @@ export async function download(req, env, token) {
   const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg';
   const headers = new Headers({
     'Content-Type': type,
-    'Content-Disposition': `attachment; filename="quieromisfotos-${t.o.slice(0, 6)}-${String(t.n).padStart(3, '0')}.${ext}"`,
+    'Content-Disposition': `attachment; filename="${t.f ? t.f.replace(/\.[a-z0-9]{2,4}$/i, '') : `quieromisfotos-${t.o.slice(0, 6)}-${String(t.n).padStart(3, '0')}`}.${ext}"`,
     'Cache-Control': 'private, no-store',
   });
   if (obj.size) headers.set('Content-Length', String(obj.size));
   // Historial de compras: cuántas fotos se bajaron y cuándo fue la última (no corta la descarga si falla).
-  await adminCommit(env, [{ inc: `orders/${t.o}`, fields: { downloads: 1 } }, { update: `orders/${t.o}`, data: { lastDownloadAt: new Date() }, mask: ['lastDownloadAt'] }]).catch(() => {});
+  if (!/^(dv|rev)/.test(t.o)) await adminCommit(env, [{ inc: `orders/${t.o}`, fields: { downloads: 1 } }, { update: `orders/${t.o}`, data: { lastDownloadAt: new Date() }, mask: ['lastDownloadAt'] }]).catch(() => {});
   return new Response(obj.body, { headers });
 }

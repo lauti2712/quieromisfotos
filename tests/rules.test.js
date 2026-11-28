@@ -403,3 +403,36 @@ test('posteos de Instagram (igPosts): solo el superadmin', async () => {
   await assertFails(setDoc(doc(user('ana'), 'igPosts/pub_ana'), { postedAt: null }));
   await assertFails(getDoc(doc(as(), 'igPosts/pub_ana')));
 });
+
+test('entregas privadas: nunca se publican ni se abren, el link lo pone el Worker y sus fotos no se pueden mostrar', async () => {
+  const base = { name: 'Casamiento', date: '2026-12-01', kind: 'own', createdBy: 'ana', photographerUids: ['ana'], delivery: true, openToJoin: false, publishMode: null };
+  // crear: en borrador sí; publicada, abierta, programada o con link propio no
+  await assertSucceeds(setDoc(doc(user('ana'), 'events/dv1'), { ...base, status: 'draft' }));
+  await assertFails(setDoc(doc(user('ana'), 'events/dv2'), { ...base, status: 'published' }));
+  await assertFails(setDoc(doc(user('ana'), 'events/dv3'), { ...base, status: 'draft', openToJoin: true }));
+  await assertFails(setDoc(doc(user('ana'), 'events/dv4'), { ...base, status: 'draft', publishMode: 'scheduled' }));
+  await assertFails(setDoc(doc(user('ana'), 'events/dv5'), { ...base, status: 'draft', deliverySlug: 'robado' }));
+  // editar: nombre sí; publicarla, sacarle la marca de entrega o tocar el link no
+  await assertSucceeds(updateDoc(doc(user('ana'), 'events/dv1'), { name: 'Casamiento de Ana' }));
+  await assertFails(updateDoc(doc(user('ana'), 'events/dv1'), { status: 'published' }));
+  await assertFails(updateDoc(doc(user('ana'), 'events/dv1'), { delivery: false }));
+  await assertFails(updateDoc(doc(user('ana'), 'events/dv1'), { publishMode: 'afterUpload' }));
+  await assertFails(updateDoc(doc(user('ana'), 'events/dv1'), { deliverySlug: 'otro' }));
+  // nadie más la ve; un álbum de venta común se sigue publicando
+  await assertFails(getDoc(doc(user('beto'), 'events/dv1')));
+  await assertFails(getDoc(doc(as(), 'events/dv1')));
+  await assertSucceeds(setDoc(doc(user('ana'), 'events/venta1'), { ...base, delivery: false, status: 'published', publishMode: null }));
+  // fotos: ocultas siempre; el fotógrafo no las puede pasar a visibles
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'photos/dvp1'), { eventId: 'dv1', photographerUid: 'ana', hidden: true, delivery: true });
+    await setDoc(doc(db, 'deliveryAccess/ana-y-pablo'), { eventId: 'dv1', uid: 'ana', hash: 'x', salt: 'y', v: 1 });
+  });
+  await assertFails(updateDoc(doc(user('ana'), 'photos/dvp1'), { hidden: false }));
+  await assertSucceeds(updateDoc(doc(user('ana'), 'photos/dvp1'), { subalbumId: 'x' }));
+  await assertFails(getDoc(doc(as(), 'photos/dvp1')));
+  await assertFails(getDoc(doc(user('beto'), 'photos/dvp1')));
+  // la clave cifrada no la lee nadie (ni el dueño): solo el Worker
+  await assertFails(getDoc(doc(user('ana'), 'deliveryAccess/ana-y-pablo')));
+  await assertFails(getDoc(doc(as(), 'deliveryAccess/ana-y-pablo')));
+});

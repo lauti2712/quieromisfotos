@@ -142,13 +142,17 @@ export async function adminCommit(env, ops) {
 const fieldPath = f => f.split('.').map(seg => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(seg) ? seg : `\`${seg}\``)).join('.');
 
 // Consulta simple: filters [[campo, op, valor]] con op '==' | 'array-contains'; orderBy [[campo, 'asc'|'desc']].
-export async function adminQuery(env, collectionId, { filters = [], orderBy = [], limit = 100 } = {}) {
+// select: solo esos campos (menos datos que decodificar). startAfter: valores del orderBy del último documento de la página
+// anterior; para '__name__' va la ruta del documento (ej. 'photos/abc').
+export async function adminQuery(env, collectionId, { filters = [], orderBy = [], limit = 100, select = null, startAfter = null } = {}) {
   const ops = { '==': 'EQUAL', 'array-contains': 'ARRAY_CONTAINS' };
   const ff = filters.map(([f, op, v]) => ({ fieldFilter: { field: { fieldPath: f }, op: ops[op], value: encodeValue(v) } }));
   const structuredQuery = {
     from: [{ collectionId }],
     ...(ff.length ? { where: ff.length === 1 ? ff[0] : { compositeFilter: { op: 'AND', filters: ff } } } : {}),
     ...(orderBy.length ? { orderBy: orderBy.map(([f, d]) => ({ field: { fieldPath: f }, direction: d === 'desc' ? 'DESCENDING' : 'ASCENDING' })) } : {}),
+    ...(select ? { select: { fields: select.map(f => ({ fieldPath: f })) } } : {}),
+    ...(startAfter ? { startAt: { before: false, values: startAfter.map((v, i) => (orderBy[i]?.[0] === '__name__' ? { referenceValue: docName(env, v) } : encodeValue(v))) } } : {}),
     limit,
   };
   const out = await call(env, 'POST', `${root(env)}:runQuery`, { structuredQuery });

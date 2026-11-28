@@ -5,7 +5,7 @@
 // Retención: los originales de un álbum se borran GRACE_DAYS después de que deja de venderse
 // (vencimiento + extensiones pagas). Solo borra si RETENTION_DELETE="1"; si no, lo informa como simulación.
 import { verifyIdToken, isSuperadmin } from './firebase.js';
-import { adminGet, adminGetMany, adminSet, adminUpdateMany, adminCommit } from './admin.js';
+import { adminGet, adminGetMany, adminSet, adminUpdateMany, adminCommit, adminQuery } from './admin.js';
 import { json, httpError } from './http.js';
 import { setAvailableUntil } from './order-core.js';
 import { notifyUser, notifyFollowersOnce } from './push.js';
@@ -69,14 +69,15 @@ export async function scanStorage(env) {
     const row = { eid: id.split('/')[0], uid: id.split('/')[1], photos: s.n, bytes: s.priv, until: new Date(until), deleteAt: new Date(deleteAt) };
     // Avisos push al fotógrafo: 3 días antes de que deje de venderse y 2 días antes del borrado.
     const left = until - now.getTime();
-    if (left > 0 && left <= 3 * 86400_000 && set.warnedExpiry?.getTime?.() !== until) {
-      warnings.push({ id, type: 'expiry', until, days: Math.ceil(left / 86400_000) });
+    if (left > 0 && left <= (set.delivery ? 7 : 3) * 86400_000 && set.warnedExpiry?.getTime?.() !== until) {
+      warnings.push({ id, type: 'expiry', until, days: Math.ceil(left / 86400_000), delivery: !!set.delivery });
     } else if (left <= 0 && deleteAt - now.getTime() <= 2 * 86400_000 && deleteAt > now.getTime() && set.warnedDelete?.getTime?.() !== deleteAt) {
-      warnings.push({ id, type: 'delete', deleteAt });
+      warnings.push({ id, type: 'delete', deleteAt, delivery: !!set.delivery });
     }
     if (deleteAt > now.getTime()) { retention.upcoming.push(row); continue; }
     if (!deleting) { retention.due.push(row); continue; }
     for (let j = 0; j < s.keys.length; j += 1000) await env.PRIVATE.delete(s.keys.slice(j, j + 1000));
+    if (set.delivery) await purgeDelivery(env, id, s).catch(e => console.error('entrega', id, e));
     s.deleted = true;
     retention.deleted.push(row);
     totals.priv -= s.priv; totals.objects -= s.n;
@@ -95,7 +96,7 @@ export async function scanStorage(env) {
   }
   // Álbumes vencidos: quedan 10 fotos de muestra (las recién borradas y, de a 3 por día, las que se borraron antes).
   if (deleting) {
-    const todo = ids.filter((id, i) => sets[id].deleted || (docs[i]?.originalsDeleted && !docs[i].samplesKept && (docs[i].photoCount || 0) > SAMPLE_COUNT));
+    const todo = ids.filter((id, i) => !docs[i]?.delivery && (sets[id].deleted || (docs[i]?.originalsDeleted && !docs[i].samplesKept && (docs[i].photoCount || 0) > SAMPLE_COUNT)));
     let old = 0;
     for (const id of todo) {
       if (!sets[id].deleted && ++old > 3) continue;
@@ -177,13 +178,32 @@ async function sendWarnings(env, warnings) {
   const panel = env.PANEL_URL || 'https://quieromisfotos.com.ar/panel.html';
   for (const w of warnings) {
     const [eid, uid] = w.id.split('/');
-    const msg = w.type === 'expiry'
+    const msg = w.delivery
+      ? (w.type === 'expiry'
+        ? { title: `⏳ Tu entrega vence en ${w.days} día${w.days === 1 ? '' : 's'}`, body: `${name[eid] || 'Tu entrega'}: avisale a tu cliente que descargue las fotos antes de que venza.` }
+        : { title: '🗑️ Se borra una entrega', body: `${name[eid] || 'Tu entrega'}: en 2 días se eliminan todas las fotos de la entrega.` })
+      : w.type === 'expiry'
       ? { title: `⏳ Tu álbum deja de venderse en ${w.days} día${w.days === 1 ? '' : 's'}`, body: `${name[eid] || 'Tu evento'}: extendé el plazo desde el panel para seguir vendiendo.` }
       : { title: '🗑️ Se borran los originales de tu álbum', body: `${name[eid] || 'Tu evento'}: en 2 días se eliminan los originales y quedan ${SAMPLE_COUNT} fotos de muestra. Extendé el plazo si querés seguir vendiendo.` };
     await notifyUser(env, uid, { ...msg, link: `${panel}#/evento/${eid}` }).catch(e => console.error('aviso', e));
     out[w.id] = w.type === 'expiry' ? { warnedExpiry: new Date(w.until) } : { warnedDelete: new Date(w.deleteAt) };
   }
   return out;
+}
+
+// Entrega vencida: además de los originales, se borran las versiones para ver (no llevan marca de agua) y las fotos.
+async function purgeDelivery(env, id, s) {
+  const [eid, uid] = id.split('/');
+  const pub = s.objs.filter(o => o.kind === 'pub').map(o => o.key);
+  for (let j = 0; j < pub.length; j += 1000) await env.PUBLIC.delete(pub.slice(j, j + 1000));
+  s.pub = 0;
+  for (let round = 0; round < 20; round++) {
+    const rows = await adminQuery(env, 'photos', { filters: [['eventId', '==', eid], ['photographerUid', '==', uid]], limit: 400, select: ['delivery'] });
+    if (!rows.length) break;
+    await adminCommit(env, rows.map(r => ({ del: `photos/${r.id}` })));
+    if (rows.length < 400) break;
+  }
+  await adminCommit(env, [{ update: `events/${eid}/sets/${uid}`, data: { photoCount: 0, facesPhotos: 0 }, mask: ['photoCount', 'facesPhotos'] }]).catch(() => {});
 }
 
 // Eventos con fotos sin photographerNames o sin portada: se completan (de a 30 por día). La portada automática es una

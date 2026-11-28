@@ -11,7 +11,7 @@ async function allSets(env, uid) {
   const cache = caches.default;
   const hit = await cache.match(keyOf(uid)).catch(() => null);
   if (hit) return hit.json();
-  const evs = await adminQuery(env, 'events', { filters: [['photographerUids', 'array-contains', uid]], limit: 500 });
+  const evs = (await adminQuery(env, 'events', { filters: [['photographerUids', 'array-contains', uid]], limit: 500 })).filter(e => !e.delivery);
   const sets = evs.length ? await adminGetMany(env, evs.map(e => `events/${e.id}/sets/${uid}`)) : [];
   const out = evs.map((e, i) => (sets[i] ? { eid: e.id, photoCount: sets[i].photoCount || 0, extraPhotos: sets[i].extraPhotos || 0, originalsDeleted: !!sets[i].originalsDeleted } : null)).filter(Boolean);
   await cache.put(keyOf(uid), new Response(JSON.stringify(out), { headers: { 'Cache-Control': `max-age=${TTL}` } })).catch(() => {});
