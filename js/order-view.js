@@ -157,7 +157,7 @@ function draw(app, o) {
   markOrderSeen(o.id, o.status);
   const expired = o.downloadExpiresAt && o.downloadExpiresAt.toMillis() < Date.now();
   const head = {
-    approved: ['✅ ¡Pago aprobado!', 'Ya podés descargar tus fotos en alta calidad, sin marca de agua.', 'ok'],
+    approved: ['✅ ¡Pago aprobado!', 'Ya podés descargar tus fotos en alta calidad, sin marca de agua. También te mandamos un mail con el link para volver a ellas desde cualquier celular. Si no lo ves, revisá <strong>Spam</strong> o <strong>No deseado</strong>. ¿No te llegó? <a href="https://wa.me/5493424856528?text=Hola!%20Compr%C3%A9%20fotos%20y%20no%20me%20lleg%C3%B3%20el%20mail%20con%20el%20link" target="_blank" rel="noopener">Escribinos por WhatsApp</a>.', 'ok'],
     pending: o.payMethod === 'transfer'
       ? ['🏦 Falta tu transferencia', `Transferí el monto exacto y se acredita solo en unos minutos. Tenés tiempo hasta el ${fmtTs(o.transferExpiresAt)}.`, 'warn']
       : ['⏳ Cobro pendiente', 'Con tarjeta o dinero en cuenta se confirma en segundos. Si pagaste en efectivo (Rapipago o Pago Fácil), se acredita cuando Mercado Pago registra el pago: puede tardar unas horas. Esta página se actualiza sola y te avisamos por mail.', 'warn'],
