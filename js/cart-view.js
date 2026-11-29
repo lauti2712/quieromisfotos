@@ -58,6 +58,7 @@ export async function renderCart(app) {
       <label class="field ${c0.mode === 'whatsapp' ? '' : 'hidden'}" data-ctf="whatsapp" style="margin:0">Tu WhatsApp<input type="tel" id="ct-wa" inputmode="tel" autocomplete="tel" placeholder="Ej: 342 555-1234" value="${esc(c0.whatsapp)}"></label>
       <label class="field ${c0.mode === 'email' ? '' : 'hidden'}" data-ctf="email" style="margin:0">Tu mail<input type="email" id="ct-email" autocomplete="email" placeholder="nombre@mail.com" value="${esc(c0.email)}" ${me?.email ? 'readonly' : ''}></label>
       <span class="muted small" style="margin:0" id="ct-hint">${c0.mode === 'whatsapp' ? 'Te mandamos el link de tus fotos y un aviso si el pago queda a mitad de camino.' : 'Apenas se acredita el pago te llega un mail con el link para descargarlas, desde cualquier celular.'}</span>
+      <span class="muted small" style="margin:0">📩 Si no lo ves, revisá <strong>Spam</strong> o <strong>No deseado</strong>. ¿No te llegó? <a href="https://wa.me/5493424856528?text=Hola!%20Compr%C3%A9%20fotos%20y%20no%20me%20lleg%C3%B3%20el%20mail%20con%20el%20link" target="_blank" rel="noopener">Escribinos por WhatsApp</a>.</span>
     </section>
     ${data.map(g => groupHtml(g, settings)).join('')}`;
   let mode = c0.mode;
