@@ -321,7 +321,10 @@ async function uploadSession(req, env) {
       // Entrega privada: cupo propio de entregas activas a la vez (no cuenta en los álbumes de venta).
       role = 'member';
       if (!isSuper) {
-        const r = rulesFor(user, await adminGet(env, 'settings/platform').catch(() => null) || {});
+        const stP = await adminGet(env, 'settings/platform').catch(() => null) || {};
+        const fromStaging = /^https:\/\/prueba\.quieromisfotos\.com\.ar$/.test(req.headers.get('Origin') || '');
+        if (!stP.deliveriesEnabled && !fromStaging) throw httpError(403, 'Las entregas privadas todavía no están disponibles.');
+        const r = rulesFor(user, stP);
         if (!(r.deliveries > 0)) throw httpError(403, 'Las entregas privadas están en los planes pagos. Pasate a un plan para subir fotos.');
         const evs = await adminQuery(env, 'events', { filters: [['photographerUids', 'array-contains', uid]], limit: 300 });
         const others = evs.filter(e => e.id !== eid && e.delivery);

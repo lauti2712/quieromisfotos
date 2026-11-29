@@ -28,6 +28,7 @@ test('topes por plan: Gratis no tiene entregas; los pagos sí, configurables des
   assert.equal(deliveryDays(planSpec('web', {})), 180);
   assert.equal(planSpec('lite', { liteDeliveries: 4, liteDeliveryMonths: 2 }).deliveries, 4);
   assert.equal(deliveryDays(planSpec('lite', { liteDeliveryMonths: 2 })), 60);
-  assert.ok(planFeatures('web', {}).some(f => f.startsWith('Entregas privadas')));
+  assert.ok(planFeatures('web', { deliveriesEnabled: true }).some(f => f.startsWith('Entregas privadas')));
+  assert.ok(!planFeatures('web', {}).some(f => f.startsWith('Entregas privadas'))); // apagadas en Plataforma: no se ofrecen
   assert.ok(!planFeatures('free', {}).some(f => f.startsWith('Entregas privadas')));
 });

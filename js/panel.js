@@ -43,6 +43,8 @@ const isApproved = () => S.profile?.status === 'approved';
 const myFee = () => feePercentFor(S.profile, S.settings);
 // Condiciones que rigen hoy para este fotógrafo (comisión, portfolio, espacio, días, nivel de estadísticas…).
 const myRules = () => rulesFor(S.profile, S.settings);
+// Entregas privadas: visibles si están prendidas en Plataforma (o para el superadmin y en el sitio de prueba, para probarlas).
+const deliveriesOn = () => !!(S.settings.deliveriesEnabled || S.isSuper || /^prueba\./.test(location.hostname) || location.hostname === 'localhost');
 
 initRefresh({ busy: uploadsInProgress });
 
@@ -1614,15 +1616,15 @@ async function viewMyEvents() {
   $('#view').innerHTML = `
     <div class="row" style="justify-content:space-between;margin-bottom:14px">
       <h1 style="margin:0">Mis álbumes</h1>
-      <div class="row"><button class="btn" id="join">Sumarme a un evento</button><button class="btn" id="new-dlv" title="Entregá a tu cliente un trabajo que ya cobraste, sin marca de agua">📦 Entrega privada</button><button class="btn primary" id="new">＋ Álbum nuevo</button></div>
+      <div class="row"><button class="btn" id="join">Sumarme a un evento</button>${deliveriesOn() ? '<button class="btn" id="new-dlv" title="Entregá a tu cliente un trabajo que ya cobraste, sin marca de agua">📦 Entrega privada</button>' : ''}<button class="btn primary" id="new">＋ Álbum nuevo</button></div>
     </div>
     ${evs.length ? (([open, hist]) => `${open.length ? `<div class="events-grid">${open.map(ev => panelEventCard(ev)).join('')}</div>` : '<div class="card"><div class="empty">No tenés álbumes abiertos. Creá uno nuevo para subir fotos.</div></div>'}
       ${hist.length ? `<h2 style="margin-top:26px">📦 Historial</h2><p class="muted small" style="margin-top:-6px">Álbumes cerrados: se ven en la web con fotos de muestra y no ocupan tu lugar de álbum.</p>
         <div class="events-grid">${hist.map(ev => panelEventCard(ev)).join('')}</div>` : ''}`)([evs.filter(ev => !ev.mySet?.originalsDeleted), evs.filter(ev => ev.mySet?.originalsDeleted)])
       : `<div class="card"><div class="empty">Todavía no estás en ningún evento.<br>Creá uno nuevo o sumate a un evento general.</div></div>`}`;
   $('#new').onclick = () => eventDialog(null);
-  $('#new-dlv').onclick = () => (myRules().deliveries > 0 ? eventDialog(null, null, { delivery: true })
-    : toast('Las entregas privadas están en los planes pagos (desde Profesional Lite).', 'error'));
+  $('#new-dlv')?.addEventListener('click', () => (myRules().deliveries > 0 ? eventDialog(null, null, { delivery: true })
+    : toast('Las entregas privadas están en los planes pagos (desde Profesional Lite).', 'error')));
   $('#join').onclick = joinDialog;
   $$('[data-share]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); shareEvent(evs.find(x => x.id === b.dataset.share)); });
 }
@@ -1860,7 +1862,7 @@ function eventDialog(ev, onSaved, opts = {}) {
   const sel = new Set(ev.tagIds || []);
   // Entrega privada: un trabajo ya cobrado (casamiento, 15…) que se entrega con link y clave, sin marca de agua ni venta.
   const canDeliver = myRules().deliveries > 0;
-  const kindPick = isNew && !general && !opts.upcoming;
+  const kindPick = isNew && !general && !opts.upcoming && deliveriesOn();
   const dlg = openDialog(isNew ? (general ? 'Nuevo evento general' : opts.upcoming ? 'Tu próximo evento' : opts.delivery ? 'Nueva entrega privada' : 'Nuevo álbum') : ev.delivery ? 'Editar entrega' : 'Editar evento', `
     ${kindPick ? `<div class="field"><span>¿Para qué es?</span>
       <label class="check"><input type="radio" name="ev-kind" value="sale" ${opts.delivery ? '' : 'checked'}> <span>📸 <strong>Para vender</strong> <span class="muted small">— público, con marca de agua (deportes, eventos abiertos)</span></span></label>
@@ -4118,6 +4120,7 @@ async function viewAdminPlans() {
           <label class="field" style="max-width:200px">hasta el (inclusive)<input type="date" id="a-promo-until" value="${esc('promoUntil' in st ? st.promoUntil || '' : '2026-11-15')}"></label>
           <span class="hint" style="flex:1">Mientras dure, se cobra esta comisión en todos los planes (si es menor que la del plan) y se muestra en Soy fotógrafo. 0 = sin promo.</span>
         </div>
+        <label class="check"><input type="checkbox" id="a-dlv" ${st.deliveriesEnabled ? 'checked' : ''}> <span>📦 Entregas privadas visibles para los fotógrafos <span class="muted small">(apagado: solo las ves vos y el sitio de prueba)</span></span></label>
         <label class="field" style="max-width:320px">Prueba gratis de Profesional para fotógrafos nuevos (días)<input type="number" id="a-trial" min="0" max="90" step="1" value="${st.trialDays ?? 30}">
           <span class="hint">Se da al aprobar al fotógrafo, una sola vez. 0 = sin prueba. Rige con los planes nuevos.</span></label>
         <div class="row"><button type="button" class="btn sm" id="a-mpacc">💳 Ver la cuenta que cobra los planes</button><span class="small" id="a-mpacc-out"></span></div>
@@ -4159,7 +4162,7 @@ async function viewAdminPlans() {
     const b = e.submitter; if (b) b.disabled = true;
     try {
       await setDoc(doc(db, 'settings', 'platform'), {
-        ...readPlanCfg(), trialDays: Math.round(Number($('#a-trial').value) || 0),
+        ...readPlanCfg(), trialDays: Math.round(Number($('#a-trial').value) || 0), deliveriesEnabled: $('#a-dlv').checked,
         promoFee: Number($('#a-promo-fee').value) || 0, promoUntil: $('#a-promo-until').value || '',
         updatedAt: serverTimestamp(),
       }, { merge: true });

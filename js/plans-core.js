@@ -142,7 +142,7 @@ export function planFeatures(id, st) {
   const days = `Cada álbum se vende ${p.days} días`;
   // Cobro por transferencia: solo en los planes elegidos en Plataforma.
   const tr = (st?.transfer?.plans || []).includes(id) ? [TRANSFER_FEATURE] : [];
-  if (p.deliveries > 0) tr.unshift(`Entregas privadas a tus clientes: ${p.deliveries} a la vez, sin marca de agua (${p.deliveryMonths} meses)`);
+  if (p.deliveries > 0 && st?.deliveriesEnabled) tr.unshift(`Entregas privadas a tus clientes: ${p.deliveries} a la vez, sin marca de agua (${p.deliveryMonths} meses)`);
   if (id === 'free') return ['Vendé tus fotos en eventos', albums, `Hasta ${gb}`, days, `Portfolio de ${p.portfolio} fotos`, 'Estadísticas básicas', fee];
   if (id === 'lite') return [albums, `${gb} (ampliable)`, days, `Portfolio de ${p.portfolio} fotos`, 'Estadísticas por evento', 'Foto de portada en tu perfil',
     ...(p.featured ? ['Destacado en el directorio'] : []), ...tr, fee];
