@@ -960,3 +960,6 @@ dialog.protect-dlg { padding: 0; max-width: min(420px, calc(100vw - 32px)); }
 .dv-lb-bar { position: absolute; bottom: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 16px; color: #fff;
   background: linear-gradient(0deg, rgba(0,0,0,.7), rgba(0,0,0,0)); }
 @media (max-width: 640px) { .dv-lb-nav { display: none; } }
+
+/* botón que se ve como texto (ej. estado del mail en Compras) */
+.linklike { background: none; border: 0; padding: 0; min-height: 0; height: auto; color: inherit; text-decoration: underline dotted; cursor: pointer; font: inherit; }

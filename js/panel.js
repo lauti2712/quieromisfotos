@@ -3263,7 +3263,7 @@ async function viewAdminPurchases() {
             <td>${o.pay === 'transfer' ? '🏦 Transferencia' : '💳 Mercado Pago'}</td>
             <td><span class="pill ${c}">${l}</span></td>
             <td class="small">${o.status === 'approved' ? (o.downloads ? `${o.downloads}<br><span class="muted">${esc(when(ms(o.lastDownloadAt)))}</span>` : '<span class="muted">—</span>') : ''}
-              ${o.status === 'approved' ? `<br>${o.mail.ok ? `<span title="Mail con el link enviado a ${esc(o.mail.to)} el ${esc(when(o.mail.at))}">✉️ enviado</span>` : o.mail.at ? `<span class="pill warn" title="${esc(o.mail.error)}">✉️ ${esc(o.mail.error || 'falló')}</span>` : '<span class="muted" title="Compra anterior al registro de mails">✉️ ?</span>'}` : ''}</td>
+              ${o.status === 'approved' ? `<br><button type="button" class="linklike small" data-pumail="${o.id}" title="Ver o reenviar el mail de la compra">${o.mail.ok ? '✉️ enviado' : o.mail.at ? `<span class="pill warn">✉️ ${esc(o.mail.error || 'falló')}</span>` : '✉️ sin dato'}</button>` : ''}</td>
             <td><div class="row" style="gap:4px;flex-wrap:nowrap">
               <a class="btn sm" target="_blank" href="index.html#/pedido/${o.id}" title="Ver la compra como el comprador">Ver</a>
               ${o.status === 'approved' ? `<button class="btn sm" data-pulink="${o.id}" title="Link de descarga para el comprador (sin cuenta)">🔗</button><button class="btn sm" data-pumail="${o.id}" title="Reenviar el mail con el link al comprador (o mandártelo a vos para ver cómo llega)">✉️</button>` : ''}
