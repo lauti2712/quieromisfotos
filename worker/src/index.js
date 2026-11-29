@@ -66,6 +66,8 @@ import { planPaymentsRequest } from './planpay.js';
 import { publishScheduled } from './scheduled-publish.js';
 import { onboardingCron, isOnboardingTick, reactivatePhotographer, bajaPage } from './onboarding.js';
 import { igPostedRequest } from './instagram.js';
+import { waVerify, waWebhook, orderWaLink, orderShortRedirect } from './whatsapp.js';
+import { remindPending } from './reminders.js';
 import { setAccess, getDirect, deleteDelivery, deliveryInfo, deliveryLogin, deliveryPhotos, deliveryOriginal, deliveryRedirect } from './delivery.js';
 import { createLoginLink, useLoginLink, resetPasswordLink } from './loginlink.js';
 import { claimOrders, convertGuests } from './guests.js';
@@ -126,6 +128,8 @@ export default {
       // Todos los días a las 10 (Argentina): recordatorios a fotógrafos sin álbum y pausa de cuentas que no se usan.
       if (isOnboardingTick(event.scheduledTime)) { ctx.waitUntil(onboardingCron(env).catch(e => console.error('onboarding', e))); return; }
       ctx.waitUntil(matchPendingTransfers(env).catch(e => console.error('transferencias', e)));
+      // Cada 15 minutos: recordatorio de compras sin terminar (mail y WhatsApp).
+      if (new Date(event.scheduledTime).getUTCMinutes() % 15 === 5) ctx.waitUntil(remindPending(env).catch(e => console.error('recordatorios', e)));
       ctx.waitUntil(publishScheduled(env).catch(e => console.error('publicación programada', e)));
       ctx.waitUntil(convertGuests(env).catch(e => console.error('invitados', e)));
       ctx.waitUntil(drainPushQueue(env).catch(e => { console.error('push', e); return 99; })
@@ -152,6 +156,7 @@ async function route(req, env, ctx) {
     const ours = /(^|\.)(quieromisfotos\.com\.ar|solucionescotidianas\.com\.ar|workers\.dev)$/.test(host) || host === 'localhost';
     // ver.quieromisfotos.com.ar: links para compartir con vista previa al instante (share.js).
     if (sub === 'ver' && parts[0] === 'a' && parts[1] && parts.length === 2) return deliveryRedirect(env, url, parts[1].toLowerCase());
+    if (sub === 'ver' && parts[0] === 'p' && parts[1] && parts.length === 2) return orderShortRedirect(env, parts[1]);
     if (sub === 'ver') return sharePage(req, env, ctx);
     const isSite = (sub && !['api', 'fotos', 'www', 'prueba', 'ver'].includes(sub)) || !ours;
     if (isSite && url.pathname === '/robots.txt') {
@@ -195,6 +200,7 @@ async function route(req, env, ctx) {
   if (m === 'POST' && url.pathname === '/mp/disconnect') return disconnect(req, env);
   if (m === 'GET' && url.pathname === '/mp/account') return mpAccount(req, env);
   if (m === 'POST' && url.pathname === '/mp/webhook') return webhook(req, env);
+  if (url.pathname === '/wa/webhook') return m === 'GET' ? waVerify(env, url) : waWebhook(req, env, ctx);
   if (m === 'POST' && url.pathname === '/checkout') return checkout(req, env);
   if (m === 'POST' && url.pathname === '/orders/recover') return recoverOrders(req, env);
   if (m === 'POST' && url.pathname === '/tags') return createTag(req, env);
@@ -258,6 +264,7 @@ async function route(req, env, ctx) {
     if (parts[2] === 'guest') return guestOrder(req, env, parts[1]);
     if (parts[2] === 'link') return orderLink(req, env, parts[1]);
     if (parts[2] === 'mark-paid') return markPaid(req, env, parts[1]);
+    if (parts[2] === 'wa') return orderWaLink(req, env, parts[1]);
   }
   // Entregas privadas
   if (m === 'POST' && parts[0] === 'delivery' && ID_RE.test(parts[1] || '') && parts.length === 3) {

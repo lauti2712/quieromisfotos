@@ -7,6 +7,7 @@ import { signToken } from './tokens.js';
 import { notifyUser, notifySuper } from './push.js';
 import { GRACE_DAYS } from './plans.js';
 import { sendMail, mailLayout } from './mail.js';
+import { waOrderReady } from './whatsapp.js';
 
 const DOWNLOAD_DAYS = 7;
 
@@ -93,11 +94,13 @@ export async function commitOrderUpdate(env, orderId, order, upd) {
 // Mail al comprador con el link a sus descargas (también quedan en Mis compras).
 async function mailDownloads(env, orderId, order) {
   const priv = await adminGet(env, `orderPrivate/${orderId}`);
+  await waOrderReady(env, orderId, order, priv).catch(e => console.error('wa fotos listas', e));
   if (order.buyerGuest) {
-    if (!priv?.mpPayerEmail) return;
+    const to = priv?.mpPayerEmail || priv?.buyerEmail;
+    if (!to) return;
     const nG = order.count || (order.items || []).length;
     await sendMail(env, {
-      to: priv.mpPayerEmail,
+      to,
       subject: `✅ Compra confirmada: fotos de ${order.eventName || 'tu evento'}`,
       html: mailLayout({
         title: '¡Compra confirmada!',

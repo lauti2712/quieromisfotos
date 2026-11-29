@@ -37,9 +37,22 @@ async function target(env, ctx, kind, id) {
   return t;
 }
 
+// Embudo de compra por día (funnel.days.{fecha}.{paso}): una vez por persona y paso cada 6 horas.
+const FUNNEL = ['cart', 'contact', 'pay', 'back'];
+async function funnelHit(req, env, ctx, step) {
+  if (!FUNNEL.includes(step)) return json({ ok: false });
+  const ip = req.headers.get('CF-Connecting-IP') || 'x';
+  if (await cacheGet(['f', step, ip])) return json({ ok: true });
+  cachePut(ctx, ['f', step, ip], 1, VIEW_TTL);
+  const day = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10); // día de Argentina
+  await adminCommit(env, [{ inc: 'stats/funnel', fields: { [`days.${day}.${step}`]: 1 } }]).catch(() => {});
+  return json({ ok: true });
+}
+
 export async function statsHit(req, env, ctx) {
   let b;
   try { b = JSON.parse(await req.text()); } catch { return json({ ok: false }); }
+  if (b.kind === 'funnel') return funnelHit(req, env, ctx, b.step);
   const kind = b.kind === 'profile' ? 'profile' : 'event';
   if (!ID_RE.test(b.id || '')) return json({ ok: false });
   const t = await target(env, ctx, kind, b.id);

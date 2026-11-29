@@ -1,6 +1,6 @@
 // Página del carrito: un bloque por fotógrafo + evento, con desglose de packs y comisión.
 import { db, doc, getDoc } from './fb.js';
-import { $, $$, esc, fmtMoney, fmtDate, toast, errMsg } from './util.js';
+import { $, $$, esc, fmtMoney, fmtDate, toast, errMsg, waNumber } from './util.js';
 import { cart } from './cart.js';
 import { computeTotals, bestPrice, splitPhotos } from './pricing.js';
 import { loadSettings, setForSale, feePercentFor, planOf, setUntil, GRACE_DAYS } from './data.js';
@@ -8,6 +8,12 @@ import { mpPercentFor, bibFeeFor } from './plans-core.js';
 import { currentUser, requireLogin, buyerSession } from './account.js';
 import { apiPost } from './api.js';
 import { saveRecentOrder } from './recent-orders.js';
+import { trackFunnel } from './stats.js';
+
+// Contacto del comprador (dónde mandarle las fotos): queda en este dispositivo para la próxima compra.
+const CONTACT_KEY = 'qmf.contact';
+const loadContact = () => { try { return JSON.parse(localStorage.getItem(CONTACT_KEY) || '{}') || {}; } catch { return {}; } };
+const saveContact = c => { try { localStorage.setItem(CONTACT_KEY, JSON.stringify(c)); } catch { /* modo privado */ } };
 
 const cache = new Map();
 function cachedGet(path) {
@@ -33,16 +39,55 @@ export async function renderCart(app) {
     return { ...g, ev, set, ph, photos };
   }));
 
+  trackFunnel('cart');
+  const me = currentUser();
+  const saved = loadContact();
+  const c0 = { mode: saved.mode || (me?.email ? 'email' : 'whatsapp'), email: saved.email || me?.email || '', whatsapp: saved.whatsapp || '' };
   app.innerHTML = `
     <h1>Carrito</h1>
     ${groups.length > 1 ? '<p class="muted">Cada fotógrafo cobra por separado: vas a hacer un pago por cada bloque.</p>' : ''}
-    ${currentUser() ? '' : '<div class="notice small">🛒 <strong>No hace falta crear una cuenta para comprar.</strong> Pagás con Mercado Pago y descargás tus fotos al instante.</div>'}
+    ${me ? '' : '<div class="notice small">🛒 <strong>No hace falta crear una cuenta para comprar.</strong> Pagás y descargás tus fotos al instante.</div>'}
+    <section class="card stack" id="ct-box">
+      <h2 style="margin:0">¿Dónde te mandamos las fotos?</h2>
+      <div class="row" style="gap:6px">
+        <button type="button" class="chip ${c0.mode === 'whatsapp' ? 'on' : ''}" data-ct="whatsapp">📱 WhatsApp</button>
+        <button type="button" class="chip ${c0.mode === 'email' ? 'on' : ''}" data-ct="email">✉️ Mail</button>
+      </div>
+      <label class="field ${c0.mode === 'whatsapp' ? '' : 'hidden'}" data-ctf="whatsapp" style="margin:0">Tu WhatsApp<input type="tel" id="ct-wa" inputmode="tel" autocomplete="tel" placeholder="Ej: 342 555-1234" value="${esc(c0.whatsapp)}"></label>
+      <label class="field ${c0.mode === 'email' ? '' : 'hidden'}" data-ctf="email" style="margin:0">Tu mail<input type="email" id="ct-email" autocomplete="email" placeholder="nombre@mail.com" value="${esc(c0.email)}" ${me?.email ? 'readonly' : ''}></label>
+      <span class="muted small" style="margin:0" id="ct-hint">${c0.mode === 'whatsapp' ? 'Te mandamos el link de tus fotos y un aviso si el pago queda a mitad de camino.' : 'Te mandamos el link de tus fotos (y un aviso si el pago queda a mitad de camino).'}</span>
+    </section>
     ${data.map(g => groupHtml(g, settings)).join('')}`;
+  let mode = c0.mode;
+  $$('[data-ct]', app).forEach(b => b.onclick = () => {
+    mode = b.dataset.ct;
+    $$('[data-ct]', app).forEach(x => x.classList.toggle('on', x === b));
+    $$('[data-ctf]', app).forEach(x => x.classList.toggle('hidden', x.dataset.ctf !== mode));
+    $('#ct-hint', app).textContent = mode === 'whatsapp' ? 'Te mandamos el link de tus fotos y un aviso si el pago queda a mitad de camino.' : 'Te mandamos el link de tus fotos (y un aviso si el pago queda a mitad de camino).';
+    $(mode === 'whatsapp' ? '#ct-wa' : '#ct-email', app).focus();
+  });
+  // Contacto obligatorio (uno de los dos): es por donde le llegan las fotos si cierra la página.
+  const readContact = () => {
+    const email = $('#ct-email', app).value.trim(), wa = $('#ct-wa', app).value.trim();
+    if (mode === 'whatsapp') {
+      const d = waNumber(wa);
+      if (!/^\d{11,15}$/.test(d)) { toast('Escribí tu WhatsApp con código de área (ej: 342 555-1234).', 'error'); $('#ct-wa', app).focus(); return null; }
+      saveContact({ mode, whatsapp: wa, email });
+      return { whatsapp: d, waOk: true, ...(/@/.test(email) ? { email } : {}) };
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('Escribí tu mail para mandarte las fotos.', 'error'); $('#ct-email', app).focus(); return null; }
+    saveContact({ mode, email, whatsapp: wa });
+    return { email };
+  };
+  $('#ct-box', app).addEventListener('change', () => trackFunnel('contact'), { once: true });
 
   let waitingLogin = false;
   $$('[data-pay]', app).forEach(b => b.onclick = async () => {
     const g = groups.find(x => x.key === b.dataset.pay);
     const transfer = b.dataset.method === 'transfer';
+    const contact = readContact();
+    if (!contact) return;
+    trackFunnel('pay');
     // Transferencia: hace falta una cuenta (para seguir el pedido). Se pide recién acá y después sigue solo.
     if (transfer && !currentUser()) {
       if (waitingLogin) return;
@@ -61,7 +106,7 @@ export async function renderCart(app) {
       await buyerSession(); // sin cuenta: compra como invitado
       const r = await apiPost('/checkout', {
         eventId: g.eventId, photographerUid: g.photographerUid, photoIds: g.items.map(i => i.photoId),
-        ...(transfer ? { method: 'transfer' } : {}),
+        ...(transfer ? { method: 'transfer' } : {}), contact,
       });
       // El link del pedido queda guardado en este dispositivo: vuelve aunque cierre Mercado Pago o el pago tarde.
       saveRecentOrder({ id: r.orderId, k: r.k, ev: g.ev?.name || '', total: r.total || 0 });
@@ -123,7 +168,8 @@ function groupHtml(g, settings) {
       <div class="row end">
         ${g.ev.demo
           ? `<button class="btn primary" disabled>Pagar ${fmtMoney(t.total)}</button>`
-          : `<span class="muted small">Pagás con Mercado Pago: tarjeta, débito o dinero en cuenta${transferOk(g.ph, settings) ? `, o por transferencia al alias del fotógrafo${currentUser() ? '' : ' (te pide ingresar con tu cuenta)'}` : ''}. Al pagar aceptás los <a href="terminos/" target="_blank">términos</a>.</span>
+          : `<div class="notice ok small" style="margin:0;width:100%">💳 <strong>No necesitás cuenta de Mercado Pago:</strong> podés pagar con tarjeta de crédito o débito. En la pantalla de Mercado Pago elegí la tarjeta y completá los datos.</div>
+             <span class="muted small">Pagás con Mercado Pago: tarjeta, débito o dinero en cuenta${transferOk(g.ph, settings) ? `, o por transferencia al alias del fotógrafo${currentUser() ? '' : ' (te pide ingresar con tu cuenta)'}` : ''}. Al pagar aceptás los <a href="terminos/" target="_blank">términos</a>.</span>
              ${transferOk(g.ph, settings) ? `<button class="btn" data-pay="${g.key}" data-method="transfer">🏦 Pagar por transferencia${tT.total < t.total ? ` ${fmtMoney(tT.total)}` : ''}</button>` : ''}
              <button class="btn primary" data-pay="${g.key}">Pagar ${fmtMoney(t.total)}</button>`}
       </div>

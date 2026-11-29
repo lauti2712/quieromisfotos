@@ -5,10 +5,22 @@ import { apiPost, API_BASE } from './api.js';
 import { cart } from './cart.js';
 import { currentUser, guestUser, requireLogin, guestSaveHtml, bindGuestSave } from './account.js';
 import { saveRecentOrder, markOrderSeen, recentKey } from './recent-orders.js';
+import { loadSettings } from './data.js';
+import { trackFunnel } from './stats.js';
 
 let unsub = null;
 let payerEmail = ''; // invitado: el email con el que pagó en Mercado Pago
 let orderKey = '';   // llave del pedido (link de vuelta de MP / mail): se abre sin cuenta, en cualquier navegador
+let backFromMp = false;
+
+// POST al Worker con la llave del pedido (si la hay) y, si está ingresado, con su sesión.
+async function orderPost(path, body = {}) {
+  if (currentUser() && !orderKey) return apiPost(path, body);
+  const res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ k: orderKey, ...body }) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.error || 'No se pudo completar');
+  return d;
+}
 
 // Con llave: los datos y las descargas vienen del Worker (no hace falta ingresar).
 async function guestApi(orderId, body = {}) {
@@ -35,6 +47,8 @@ export async function renderOrder(app, orderId, query) {
   app.innerHTML = '<div class="spinner"></div>';
   // Link con llave (sin cuenta, o en otro navegador que el de la compra).
   orderKey = query.get('k') || (!currentUser() ? recentKey(orderId) : '');
+  // Volvió de Mercado Pago (botón "volver") sin pagar: paso del embudo.
+  backFromMp = query.has('collection_status') || query.has('preference_id') || query.has('merchant_order_id');
   if (orderKey) saveRecentOrder({ id: orderId, k: orderKey });
   if (orderKey && !currentUser()) {
     const paymentId0 = query.get('payment_id') || query.get('collection_id');
@@ -177,6 +191,7 @@ function draw(app, o) {
             <span>📌 <strong>Tus fotos quedan guardadas hasta el ${esc(fmtTs(o.downloadExpiresAt))}.</strong> Podés volver a descargarlas cuando quieras desde <a href="#/cuenta">Mis compras</a> (arriba, en el ícono de tu cuenta).</span>
             <span class="small">📱 En el celular se guardan en <em>Descargas</em> / <em>Archivos</em>. Para pasarlas a la galería: abrí la foto y tocá <em>Compartir → Guardar imagen</em>.</span>
           </div>`}
+        <div class="row" id="wa-get"></div>
         <div class="row"><a class="btn sm" href="#/evento/${esc(o.eventId)}">📷 Ver más fotos del evento</a></div>` : ''}
       ${o.payMethod === 'transfer' && o.status === 'pending' ? transferBox(o) : ''}
       ${o.payMethod !== 'transfer' && (o.status === 'rejected' || o.status === 'pending') ? `<div class="row end"><button class="btn ${o.status === 'rejected' ? 'primary' : ''}" id="retry">${o.status === 'rejected' ? 'Intentar de nuevo' : 'Volver a Mercado Pago'}</button></div>` : ''}
@@ -190,6 +205,20 @@ function draw(app, o) {
     </div>`;
 
   bindGuestSave(app);
+  if (o.status === 'pending' && o.payMethod !== 'transfer' && backFromMp) trackFunnel('back');
+  // Recibir las fotos por WhatsApp (si la plataforma tiene el número del bot cargado).
+  if (o.status === 'approved' && $('#wa-get', app)) {
+    loadSettings().then(st => {
+      if (!st.waBotNumber || !$('#wa-get', app)) return;
+      $('#wa-get', app).innerHTML = '<button class="btn sm" id="wa-go">📲 Recibir mis fotos por WhatsApp</button>';
+      $('#wa-go', app).onclick = async e => {
+        const w = window.open('', '_blank'); e.target.disabled = true;
+        try { const { url } = await orderPost(`/orders/${o.id}/wa`); if (w) w.location = url; else location.href = url; }
+        catch (err) { w?.close(); toast(errMsg(err), 'error'); }
+        e.target.disabled = false;
+      };
+    }).catch(() => {});
+  }
   $('#pd-refresh')?.addEventListener('click', async e => {
     const b = e.currentTarget; b.disabled = true; b.textContent = 'Consultando…';
     try {
@@ -227,7 +256,7 @@ function draw(app, o) {
   });
   $('#retry')?.addEventListener('click', async e => {
     e.target.disabled = true;
-    try { const { initPoint } = await apiPost(`/orders/${o.id}/checkout`); location.href = initPoint; }
+    try { const { initPoint } = await orderPost(`/orders/${o.id}/checkout`); location.href = initPoint; }
     catch (err) { e.target.disabled = false; toast(errMsg(err), 'error'); }
   });
 

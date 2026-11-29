@@ -4110,7 +4110,24 @@ async function viewAdminPlans() {
         </div>
       <div class="row end"><button class="btn primary">Guardar planes</button></div>
     </form>
-    <div class="card stack" id="a-transfer"></div>`;
+    <div class="card stack" id="a-transfer"></div>
+    <form class="card stack" id="a-wa">
+      <h2 style="margin:0">📲 Compras sin terminar y WhatsApp</h2>
+      <label class="check"><input type="checkbox" id="a-remind" ${st.pendingReminders === false ? '' : 'checked'}> <span>Recordarle al comprador si no termina de pagar <span class="muted small">(mail a la hora y a las ~20 horas; WhatsApp en el primero, si lo aceptó)</span></span></label>
+      <label class="field" style="max-width:320px">Número de WhatsApp del bot<input type="tel" id="a-wabot" value="${esc(st.waBotNumber || '')}" placeholder="Ej: 342 555-1234">
+        <span class="hint">El de la cuenta de WhatsApp Business conectada a Meta. Con número cargado, después de pagar aparece "Recibir mis fotos por WhatsApp". Vacío = no se muestra.</span></label>
+      <div class="row end"><button class="btn primary">Guardar</button></div>
+    </form>`;
+  $('#a-wa').onsubmit = async e => {
+    e.preventDefault();
+    const raw = $('#a-wabot').value.trim(), d = waNumber(raw);
+    if (raw && !/^\d{11,15}$/.test(d)) return toast('Escribí el número con código de área (ej: 342 555-1234).', 'error');
+    try {
+      await setDoc(doc(db, 'settings', 'platform'), { pendingReminders: $('#a-remind').checked, waBotNumber: raw ? d : '', updatedAt: serverTimestamp() }, { merge: true });
+      S.settings = await loadSettings(true);
+      toast('Guardado');
+    } catch (err) { toast(errMsg(err), 'error'); }
+  };
   // Cuenta de Mercado Pago con la que la plataforma cobra suscripciones y extensiones (tiene que ser la real).
   $('#a-mpacc').onclick = async e => {
     e.target.disabled = true;
