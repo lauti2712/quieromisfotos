@@ -68,6 +68,7 @@ import { onboardingCron, isOnboardingTick, reactivatePhotographer, bajaPage } fr
 import { igPostedRequest } from './instagram.js';
 import { waVerify, waWebhook, orderWaLink, orderShortRedirect } from './whatsapp.js';
 import { remindPending } from './reminders.js';
+import { resendPurchaseMail } from './purchase-mail.js';
 import { setAccess, getDirect, deleteDelivery, deliveryInfo, deliveryLogin, deliveryPhotos, deliveryOriginal, deliveryRedirect } from './delivery.js';
 import { createLoginLink, useLoginLink, resetPasswordLink } from './loginlink.js';
 import { claimOrders, convertGuests } from './guests.js';
@@ -210,6 +211,7 @@ async function route(req, env, ctx) {
   if (m === 'POST' && url.pathname === '/photographers/reactivate') return reactivatePhotographer(req, env);
   if ((m === 'GET' || m === 'POST') && url.pathname === '/photographers/baja') return bajaPage(req, env);
   if (m === 'POST' && url.pathname === '/admin/users/verify') return verifyAccount(req, env);
+  if (m === 'POST' && parts[0] === 'admin' && parts[1] === 'orders' && parts[3] === 'mail' && parts.length === 4) return resendPurchaseMail(req, env, parts[2]);
   if (m === 'POST' && url.pathname === '/admin/ig/posted') return igPostedRequest(req, env);
   if (m === 'POST' && url.pathname === '/admin/users/reset') return resetPasswordLink(req, env);
   if (m === 'POST' && url.pathname === '/team/join') return teamJoin(req, env);

@@ -91,42 +91,34 @@ export async function commitOrderUpdate(env, orderId, order, upd) {
   return { ...order, ...upd };
 }
 
-// Mail al comprador con el link a sus descargas (también quedan en Mis compras).
-async function mailDownloads(env, orderId, order) {
+// Mail al comprador con el link a sus descargas. El link lleva la llave del pedido: abre las fotos en cualquier celular o
+// computadora, sin cuenta. Va al mail que dejó (cuenta o carrito) o, si no dejó, al que usó en Mercado Pago.
+// Queda registrado en orderPrivate (mailTo, mailAt, mailOk) para verlo en Compras y poder reenviarlo.
+// to: otro destinatario (superadmin: "mandármelo a mí" para probar).
+export async function mailDownloads(env, orderId, order, { to = '', resend = false } = {}) {
   const priv = await adminGet(env, `orderPrivate/${orderId}`);
-  await waOrderReady(env, orderId, order, priv).catch(e => console.error('wa fotos listas', e));
-  if (order.buyerGuest) {
-    const to = priv?.mpPayerEmail || priv?.buyerEmail;
-    if (!to) return;
-    const nG = order.count || (order.items || []).length;
-    await sendMail(env, {
-      to,
-      subject: `✅ Compra confirmada: fotos de ${order.eventName || 'tu evento'}`,
-      html: mailLayout({
-        title: '¡Compra confirmada!',
-        intro: `Tu pago se acreditó. Descargá ${nG === 1 ? 'tu foto' : `tus ${nG} fotos`} en alta calidad y sin marca de agua con el botón de abajo (funciona en cualquier celular o computadora).`,
-        rows: [['Evento', order.eventName || ''], ['Fotógrafo', order.photographerName || ''], ['Fotos', String(nG)], ['Total', `$${Number(order.total || 0).toLocaleString('es-AR')}`]],
-        cta: { label: '⬇️ Descargar mis fotos', url: await orderLinkUrl(env, orderId) },
-        foot: 'Guardá este mail para volver a tus fotos. También te creamos una cuenta con este mail: te llega otro mail para elegir tu contraseña.',
-      }),
-    });
-    return;
+  if (!resend && !to) await waOrderReady(env, orderId, order, priv).catch(e => console.error('wa fotos listas', e));
+  const dest = to || priv?.buyerEmail || priv?.mpPayerEmail || '';
+  if (!/@/.test(dest)) {
+    if (!to) await adminUpdate(env, `orderPrivate/${orderId}`, { mailOk: false, mailError: 'sin mail', mailAt: new Date() }).catch(() => {});
+    return { ok: false, error: 'El comprador no dejó mail' };
   }
-  if (!priv?.buyerEmail) return;
-  const site = (env.SITE_URL || 'https://quieromisfotos.com.ar/').replace(/\/?$/, '/');
-  const until = order.downloadExpiresAt ? new Date(order.downloadExpiresAt).toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' }) : '';
   const n = order.count || (order.items || []).length;
-  await sendMail(env, {
-    to: priv.buyerEmail,
+  const until = order.downloadExpiresAt ? new Date(order.downloadExpiresAt).toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' }) : '';
+  const hola = priv?.buyerName ? `Hola ${priv.buyerName.split(' ')[0]}, ` : '¡Hola! ';
+  const ok = await sendMail(env, {
+    to: dest,
     subject: `✅ Compra confirmada: fotos de ${order.eventName || 'tu evento'}`,
     html: mailLayout({
       title: '¡Compra confirmada!',
-      intro: `${priv.buyerName ? `Hola ${priv.buyerName.split(' ')[0]}, ` : ''}tu pago se acreditó. ${n === 1 ? 'Tu foto está' : `Tus ${n} fotos están`} en <strong>Mis compras</strong>, para descargar en alta calidad y sin marca de agua desde Quiero Mis Fotos.`,
+      intro: `${hola}tu pago se acreditó. Descargá ${n === 1 ? 'tu foto' : `tus ${n} fotos`} en alta calidad y sin marca de agua con el botón de abajo: funciona en cualquier celular o computadora, sin crear cuenta.`,
       rows: [['Evento', order.eventName || ''], ['Fotógrafo', order.photographerName || ''], ['Fotos', String(n)], ['Total', `$${Number(order.total || 0).toLocaleString('es-AR')}`], ...(until ? [['Disponibles hasta', until]] : [])],
-      cta: { label: 'Ver mi compra', url: `${site}#/pedido/${orderId}` },
-      foot: 'Las fotos se descargan desde la app, ingresando con la misma cuenta con la que compraste.',
+      cta: { label: '⬇️ Descargar mis fotos', url: await orderLinkUrl(env, orderId) },
+      foot: `Guardá este mail para volver a tus fotos cuando quieras${until ? ` (hasta el ${until})` : ''}. Si el botón no anda, respondé este mail y te ayudamos.`,
     }),
-  });
+  }).catch(e => { console.error('mail compra', e); return false; });
+  if (!to) await adminUpdate(env, `orderPrivate/${orderId}`, { mailTo: dest, mailAt: new Date(), mailOk: !!ok, mailError: ok ? null : 'no se pudo enviar' }).catch(() => {});
+  return { ok: !!ok, to: dest };
 }
 
 // La llave abre ese pedido en cualquier navegador: va en el link de vuelta de Mercado Pago y en el mail del invitado.

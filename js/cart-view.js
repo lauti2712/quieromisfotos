@@ -42,20 +42,22 @@ export async function renderCart(app) {
   trackFunnel('cart');
   const me = currentUser();
   const saved = loadContact();
-  const c0 = { mode: saved.mode || (me?.email ? 'email' : 'whatsapp'), email: saved.email || me?.email || '', whatsapp: saved.whatsapp || '' };
+  // WhatsApp solo cuando el bot está prendido (Plataforma → número del bot); mientras tanto las fotos llegan por mail.
+  const waOn = !!settings.waBotNumber;
+  const c0 = { mode: waOn ? (saved.mode || (me?.email ? 'email' : 'whatsapp')) : 'email', email: saved.email || me?.email || '', whatsapp: saved.whatsapp || '' };
   app.innerHTML = `
     <h1>Carrito</h1>
     ${groups.length > 1 ? '<p class="muted">Cada fotógrafo cobra por separado: vas a hacer un pago por cada bloque.</p>' : ''}
     ${me ? '' : '<div class="notice small">🛒 <strong>No hace falta crear una cuenta para comprar.</strong> Pagás y descargás tus fotos al instante.</div>'}
     <section class="card stack" id="ct-box">
       <h2 style="margin:0">¿Dónde te mandamos las fotos?</h2>
-      <div class="row" style="gap:6px">
+      <div class="row ${waOn ? '' : 'hidden'}" style="gap:6px">
         <button type="button" class="chip ${c0.mode === 'whatsapp' ? 'on' : ''}" data-ct="whatsapp">📱 WhatsApp</button>
         <button type="button" class="chip ${c0.mode === 'email' ? 'on' : ''}" data-ct="email">✉️ Mail</button>
       </div>
       <label class="field ${c0.mode === 'whatsapp' ? '' : 'hidden'}" data-ctf="whatsapp" style="margin:0">Tu WhatsApp<input type="tel" id="ct-wa" inputmode="tel" autocomplete="tel" placeholder="Ej: 342 555-1234" value="${esc(c0.whatsapp)}"></label>
       <label class="field ${c0.mode === 'email' ? '' : 'hidden'}" data-ctf="email" style="margin:0">Tu mail<input type="email" id="ct-email" autocomplete="email" placeholder="nombre@mail.com" value="${esc(c0.email)}" ${me?.email ? 'readonly' : ''}></label>
-      <span class="muted small" style="margin:0" id="ct-hint">${c0.mode === 'whatsapp' ? 'Te mandamos el link de tus fotos y un aviso si el pago queda a mitad de camino.' : 'Te mandamos el link de tus fotos (y un aviso si el pago queda a mitad de camino).'}</span>
+      <span class="muted small" style="margin:0" id="ct-hint">${c0.mode === 'whatsapp' ? 'Te mandamos el link de tus fotos y un aviso si el pago queda a mitad de camino.' : 'Apenas se acredita el pago te llega un mail con el link para descargarlas, desde cualquier celular.'}</span>
     </section>
     ${data.map(g => groupHtml(g, settings)).join('')}`;
   let mode = c0.mode;
@@ -63,7 +65,7 @@ export async function renderCart(app) {
     mode = b.dataset.ct;
     $$('[data-ct]', app).forEach(x => x.classList.toggle('on', x === b));
     $$('[data-ctf]', app).forEach(x => x.classList.toggle('hidden', x.dataset.ctf !== mode));
-    $('#ct-hint', app).textContent = mode === 'whatsapp' ? 'Te mandamos el link de tus fotos y un aviso si el pago queda a mitad de camino.' : 'Te mandamos el link de tus fotos (y un aviso si el pago queda a mitad de camino).';
+    $('#ct-hint', app).textContent = mode === 'whatsapp' ? 'Te mandamos el link de tus fotos y un aviso si el pago queda a mitad de camino.' : 'Apenas se acredita el pago te llega un mail con el link para descargarlas, desde cualquier celular.';
     $(mode === 'whatsapp' ? '#ct-wa' : '#ct-email', app).focus();
   });
   // Contacto obligatorio (uno de los dos): es por donde le llegan las fotos si cierra la página.

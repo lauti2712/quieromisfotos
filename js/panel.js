@@ -3225,7 +3225,7 @@ async function viewAdminPurchases() {
   const ms = t => t?.toMillis?.() || 0;
   const all = os.docs.map(d => {
     const o = { id: d.id, ...d.data() }, pv = priv.get(d.id) || {}, c = cust.get(o.buyerUid) || {};
-    return { ...o, at: ms(o.paidAt || o.createdAt), buyerName: c.name || pv.buyerName || '', buyerEmail: c.email || pv.buyerEmail || pv.mpPayerEmail || pv.buyerPhone || '', buyerWa: c.whatsapp || '', pay: o.payMethod === 'transfer' ? 'transfer' : 'mp' };
+    return { ...o, mail: { to: pv.mailTo || '', at: ms(pv.mailAt), ok: pv.mailOk, error: pv.mailError || '' }, at: ms(o.paidAt || o.createdAt), buyerName: c.name || pv.buyerName || '', buyerEmail: c.email || pv.buyerEmail || pv.mpPayerEmail || pv.buyerPhone || '', buyerWa: c.whatsapp || '', pay: o.payMethod === 'transfer' ? 'transfer' : 'mp' };
   });
   const from = purF.range ? Date.now() - purF.range * 86400000 : 0;
   const q = normalize(purF.q);
@@ -3262,10 +3262,11 @@ async function viewAdminPurchases() {
             <td>${fmtMoney(o.total)}<br><span class="muted small">com. ${fmtMoney(o.platformFee || 0)}${feePcts(o)}</span></td>
             <td>${o.pay === 'transfer' ? '🏦 Transferencia' : '💳 Mercado Pago'}</td>
             <td><span class="pill ${c}">${l}</span></td>
-            <td class="small">${o.status === 'approved' ? (o.downloads ? `${o.downloads}<br><span class="muted">${esc(when(ms(o.lastDownloadAt)))}</span>` : '<span class="muted">—</span>') : ''}</td>
+            <td class="small">${o.status === 'approved' ? (o.downloads ? `${o.downloads}<br><span class="muted">${esc(when(ms(o.lastDownloadAt)))}</span>` : '<span class="muted">—</span>') : ''}
+              ${o.status === 'approved' ? `<br>${o.mail.ok ? `<span title="Mail con el link enviado a ${esc(o.mail.to)} el ${esc(when(o.mail.at))}">✉️ enviado</span>` : o.mail.at ? `<span class="pill warn" title="${esc(o.mail.error)}">✉️ ${esc(o.mail.error || 'falló')}</span>` : '<span class="muted" title="Compra anterior al registro de mails">✉️ ?</span>'}` : ''}</td>
             <td><div class="row" style="gap:4px;flex-wrap:nowrap">
               <a class="btn sm" target="_blank" href="index.html#/pedido/${o.id}" title="Ver la compra como el comprador">Ver</a>
-              ${o.status === 'approved' ? `<button class="btn sm" data-pulink="${o.id}" title="Link de descarga para el comprador (sin cuenta)">🔗</button>` : ''}
+              ${o.status === 'approved' ? `<button class="btn sm" data-pulink="${o.id}" title="Link de descarga para el comprador (sin cuenta)">🔗</button><button class="btn sm" data-pumail="${o.id}" title="Reenviar el mail con el link al comprador (o mandártelo a vos para ver cómo llega)">✉️</button>` : ''}
               ${o.pay === 'transfer' && ['pending', 'expired'].includes(o.status) ? `<button class="btn sm ok" data-pumark="${o.id}" title="Confirmar a mano que llegó la transferencia">✅ Pagado</button>` : ''}
             </div><span class="muted small">${esc(o.id.slice(0, 8))}</span></td></tr>`;
         }).join('') || '<tr><td colspan="9" class="muted">No hay compras con estos filtros.</td></tr>'}
@@ -3290,6 +3291,19 @@ async function viewAdminPurchases() {
     b.disabled = true;
     try { await apiPost(`/orders/${o.id}/mark-paid`); toast('Listo: el comprador ya puede descargar'); viewAdminPurchases(); }
     catch (e) { b.disabled = false; toast(errMsg(e), 'error'); }
+  });
+  $$('[data-pumail]').forEach(b => b.onclick = () => {
+    const o = list.find(x => x.id === b.dataset.pumail);
+    const dlg = openDialog('✉️ Mail de la compra', `<p style="margin-top:0">El mail con el botón para descargar las fotos de <strong>${esc(o.eventName || '')}</strong> (abre sin cuenta, en cualquier celular).</p>
+      <p class="muted small">${o.mail.ok ? `Se envió a ${esc(o.mail.to)} el ${esc(when(o.mail.at))}.` : o.mail.at ? `No se pudo enviar: ${esc(o.mail.error)}.` : 'Compra anterior al registro de mails: no sabemos si se envió.'}</p>`,
+      `<button class="btn" id="pm-me">📥 Mandármelo a mí</button><button class="btn primary" id="pm-buyer" ${/@/.test(o.buyerEmail) ? '' : 'disabled'}>Reenviar a ${esc(/@/.test(o.buyerEmail) ? o.buyerEmail : 'el comprador (no dejó mail)')}</button>`);
+    const go = async (btn, toMe) => {
+      btn.disabled = true;
+      try { const r = await apiPost(`/admin/orders/${o.id}/mail`, toMe ? { toMe: true } : {}); toast(`Mail enviado a ${r.to}`); dlg.close(); if (!toMe) viewAdminPurchases(); }
+      catch (e) { btn.disabled = false; toast(errMsg(e), 'error'); }
+    };
+    $('#pm-me', dlg).onclick = e => go(e.target, true);
+    $('#pm-buyer', dlg).onclick = e => go(e.target, false);
   });
   $$('[data-pulink]').forEach(b => b.onclick = async () => {
     const o = list.find(x => x.id === b.dataset.pulink);
