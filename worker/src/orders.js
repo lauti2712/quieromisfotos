@@ -9,6 +9,7 @@ import { json, httpError, apiUrl } from './http.js';
 import { extensionWebhook } from './extensions.js';
 import { feePercentFor, mpPercentFor, bibFeeFor } from './plans.js';
 import { subscriptionWebhook } from './subscriptions.js';
+import { waDigits } from './whatsapp.js';
 import { addAlert } from './alerts.js';
 import { createTransferOrder, syncTransferOrder } from './transfers.js';
 import { sendMail, mailLayout } from './mail.js';
@@ -26,7 +27,12 @@ export async function checkout(req, env) {
   const claims = await requireUser(req, env);
   // Invitado (sin cuenta): puede pagar con Mercado Pago; por transferencia necesita una cuenta (ve el alias del fotógrafo).
   const guest = isGuest(claims);
-  const { eventId, photographerUid, photoIds, method } = await req.json().catch(() => ({}));
+  const { eventId, photographerUid, photoIds, method, contact } = await req.json().catch(() => ({}));
+  // Dónde mandarle las fotos (y avisarle si no termina de pagar): mail y/o WhatsApp, lo elige el comprador en el carrito.
+  const cEmail = String(contact?.email || '').trim().toLowerCase().slice(0, 120);
+  const contactEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cEmail) ? cEmail : '';
+  const contactWa = waDigits(contact?.whatsapp);
+  const waOptIn = !!(contactWa && contact?.waOk);
   if (guest && method === 'transfer') throw httpError(403, 'Para pagar por transferencia ingresá con tu cuenta (Google o email).');
   const ids = [...new Set(Array.isArray(photoIds) ? photoIds : [])];
   if (!ID_RE.test(eventId || '') || !ID_RE.test(photographerUid || '') || !ids.length || ids.length > MAX_ITEMS || !ids.every(i => ID_RE.test(i))) {
@@ -71,9 +77,11 @@ export async function checkout(req, env) {
     total: t.total, feeMode: t.feeMode, status: 'pending', createdAt: new Date(), ...(guest ? { buyerGuest: true } : {}),
   };
   await adminSet(env, `orders/${orderId}`, order, { mustNotExist: true });
-  await adminSet(env, `orderPrivate/${orderId}`, { buyerUid: claims.sub, buyerEmail: claims.email || '', ...(claims.phone_number ? { buyerPhone: claims.phone_number } : {}), buyerName: claims.name || '', createdAt: order.createdAt });
+  const buyerEmail = claims.email || contactEmail;
+  const buyerPhone = contactWa || claims.phone_number || '';
+  await adminSet(env, `orderPrivate/${orderId}`, { buyerUid: claims.sub, buyerEmail, ...(buyerPhone ? { buyerPhone } : {}), ...(waOptIn ? { waOptIn: true } : {}), buyerName: claims.name || '', createdAt: order.createdAt });
 
-  const pref = await createPreference(req, env, orderId, order, claims.email, 0);
+  const pref = await createPreference(req, env, orderId, order, buyerEmail, 0);
   // k: llave del pedido, para que el comprador (también sin cuenta) guarde el link y vuelva desde cualquier navegador.
   return json({ orderId, initPoint: pref.init_point, k: await orderKey(env, orderId) });
 }
@@ -205,9 +213,16 @@ async function syncMpPayment(env, orderId, order, paymentId) {
 
 // POST /orders/{id}/checkout  (Bearer comprador) — reintentar el pago de un pedido pendiente/rechazado.
 export async function retryCheckout(req, env, orderId) {
-  const claims = await requireUser(req, env);
+  // Con la llave del pedido (link del recordatorio o de Mercado Pago) se puede retomar sin cuenta y desde otro navegador.
+  const { k } = await req.clone().json().catch(() => ({}));
+  const byKey = k ? await verifyToken(k, env.UPLOAD_SECRET, 'ord') : null;
   const order = await adminGet(env, `orders/${orderId}`);
-  if (!order || order.buyerUid !== claims.sub) throw httpError(404, 'Pedido no encontrado');
+  let claims = {};
+  if (!(byKey && byKey.o === orderId)) {
+    claims = await requireUser(req, env);
+    if (!order || order.buyerUid !== claims.sub) throw httpError(404, 'Pedido no encontrado');
+  }
+  if (!order) throw httpError(404, 'Pedido no encontrado');
   if (order.status === 'approved') throw httpError(409, 'Este pedido ya está pagado');
   if (!order.mpPreferenceId) throw httpError(409, 'No se puede reintentar este pedido');
   const age = Date.now() - (order.mpPreferenceAt?.getTime?.() || order.createdAt?.getTime?.() || 0);
@@ -221,7 +236,8 @@ export async function retryCheckout(req, env, orderId) {
   if (!set || set.originalsDeleted || (until && until < Date.now())) throw httpError(409, 'Las fotos de este evento ya no están disponibles para compra');
   if (!ph?.mpConnected) throw httpError(409, 'El fotógrafo todavía no puede recibir pagos');
   if (photos.some(p => !p || p.hidden || p.originalDeleted)) throw httpError(409, 'Alguna foto de este pedido ya no está disponible. Armá el carrito de nuevo.');
-  const pref = await createPreference(req, env, orderId, order, claims.email, (order.mpPreferenceAttempt || 0) + 1);
+  const priv = await adminGet(env, `orderPrivate/${orderId}`).catch(() => null);
+  const pref = await createPreference(req, env, orderId, order, claims.email || priv?.buyerEmail || '', (order.mpPreferenceAttempt || 0) + 1);
   if (order.status === 'rejected') await adminUpdate(env, `orders/${orderId}`, { status: 'pending' });
   return json({ initPoint: pref.init_point });
 }
@@ -342,11 +358,11 @@ export async function download(req, env, token) {
   const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg';
   const headers = new Headers({
     'Content-Type': type,
-    'Content-Disposition': `attachment; filename="quieromisfotos-${t.o.slice(0, 6)}-${String(t.n).padStart(3, '0')}.${ext}"`,
+    'Content-Disposition': `attachment; filename="${t.f ? t.f.replace(/\.[a-z0-9]{2,4}$/i, '') : `quieromisfotos-${t.o.slice(0, 6)}-${String(t.n).padStart(3, '0')}`}.${ext}"`,
     'Cache-Control': 'private, no-store',
   });
   if (obj.size) headers.set('Content-Length', String(obj.size));
   // Historial de compras: cuántas fotos se bajaron y cuándo fue la última (no corta la descarga si falla).
-  await adminCommit(env, [{ inc: `orders/${t.o}`, fields: { downloads: 1 } }, { update: `orders/${t.o}`, data: { lastDownloadAt: new Date() }, mask: ['lastDownloadAt'] }]).catch(() => {});
+  if (!/^(dv|rev)/.test(t.o)) await adminCommit(env, [{ inc: `orders/${t.o}`, fields: { downloads: 1 } }, { update: `orders/${t.o}`, data: { lastDownloadAt: new Date() }, mask: ['lastDownloadAt'] }]).catch(() => {});
   return new Response(obj.body, { headers });
 }

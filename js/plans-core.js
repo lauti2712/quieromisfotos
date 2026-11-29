@@ -32,12 +32,18 @@ export function planSpec(planId, st, now = Date.now()) {
 // (0 = sin tope). Se editan en Plataforma: {prefijo}TotalPhotos y {prefijo}Albums.
 const PLAN_PREFIX = { free: 'free', lite: 'lite', web: 'web', webdomain: 'webDomain', empresa: 'empresa' };
 const TOTAL_PHOTOS = { free: 300, lite: 1500, web: 4000, webdomain: 9000, empresa: 25000 };
+// Entregas privadas (álbumes para entregar trabajos ya cobrados, sin venta): [activas a la vez, fotos por entrega, meses].
+// Se editan en Plataforma: {prefijo}Deliveries, {prefijo}DeliveryPhotos, {prefijo}DeliveryMonths. 0 entregas = el plan no las tiene.
+const DELIVERY = { free: [0, 0, 0], lite: [2, 1000, 3], web: [5, 2500, 6], webdomain: [10, 4000, 12], empresa: [20, 5000, 12] };
 function basePlanSpec(planId, st) {
   st = st || {};
   const id = PLAN_PREFIX[planId] ? planId : 'free', px = PLAN_PREFIX[id];
   const lim = { totalPhotos: Number(st[`${px}TotalPhotos`] ?? TOTAL_PHOTOS[id]) || 0, albums: Number(st[`${px}Albums`] ?? (id === 'free' ? 1 : 0)) || 0,
     // Abono trimestral (3 meses juntos): 0 = no se ofrece.
-    quarter: id === 'free' ? 0 : Number(st[`${px}QuarterPrice`]) || 0 };
+    quarter: id === 'free' ? 0 : Number(st[`${px}QuarterPrice`]) || 0,
+    deliveries: Math.max(0, Number(st[`${px}Deliveries`] ?? DELIVERY[id][0]) || 0),
+    deliveryPhotos: Math.max(0, Number(st[`${px}DeliveryPhotos`] ?? DELIVERY[id][1]) || 0),
+    deliveryMonths: Math.max(0, Number(st[`${px}DeliveryMonths`] ?? DELIVERY[id][2]) || 0) };
   const raw = planSpecRaw(planId, st);
   // Planes con dominio: adicional que se cobra una sola vez en el primer pago (sea mensual, trimestral o anual).
   // {prefijo}SetupPrice; si no está, sale del viejo "primer mes" (first − mensual). first = mensual + adicional.
@@ -83,6 +89,9 @@ export function activeAlbumLimit(user, st, now = Date.now()) {
   const n = planSpec(planOf(user, now), st, now).albums;
   return n > 0 ? n + (albumBonusOf(user, now)?.count || 0) : Infinity;
 }
+
+// Entregas privadas: un día de plazo = 30 días por mes.
+export const deliveryDays = rules => (rules?.deliveryMonths || 0) * 30;
 
 // Lo que rige hoy para un fotógrafo, según su plan vigente.
 export function rulesFor(user, st = {}) {
@@ -133,6 +142,7 @@ export function planFeatures(id, st) {
   const days = `Cada álbum se vende ${p.days} días`;
   // Cobro por transferencia: solo en los planes elegidos en Plataforma.
   const tr = (st?.transfer?.plans || []).includes(id) ? [TRANSFER_FEATURE] : [];
+  if (p.deliveries > 0 && st?.deliveriesEnabled) tr.unshift(`Entregas privadas a tus clientes: ${p.deliveries} a la vez, sin marca de agua (${p.deliveryMonths} meses)`);
   if (id === 'free') return ['Vendé tus fotos en eventos', albums, `Hasta ${gb}`, days, `Portfolio de ${p.portfolio} fotos`, 'Estadísticas básicas', fee];
   if (id === 'lite') return [albums, `${gb} (ampliable)`, days, `Portfolio de ${p.portfolio} fotos`, 'Estadísticas por evento', 'Foto de portada en tu perfil',
     ...(p.featured ? ['Destacado en el directorio'] : []), ...tr, fee];

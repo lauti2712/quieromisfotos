@@ -49,7 +49,7 @@
 import { activatePhotographer, verifyAccount } from './approval.js';
 import { verifyIdToken, getDocAsUser, requireUser, isSuperadmin } from './firebase.js';
 import { adminGet, adminGetMany, adminQuery } from './admin.js';
-import { isFree, setActive, activeAlbumLimit } from './plans.js';
+import { isFree, setActive, activeAlbumLimit, rulesFor } from './plans.js';
 import { albumLimitFor, fullMsg } from './quota.js';
 import { signToken, verifyToken } from './tokens.js';
 import { json, httpError, apiUrl } from './http.js';
@@ -66,6 +66,10 @@ import { planPaymentsRequest } from './planpay.js';
 import { publishScheduled } from './scheduled-publish.js';
 import { onboardingCron, isOnboardingTick, reactivatePhotographer, bajaPage } from './onboarding.js';
 import { igPostedRequest } from './instagram.js';
+import { waVerify, waWebhook, orderWaLink, orderShortRedirect } from './whatsapp.js';
+import { remindPending } from './reminders.js';
+import { resendPurchaseMail } from './purchase-mail.js';
+import { setAccess, getDirect, deleteDelivery, deliveryInfo, deliveryLogin, deliveryPhotos, deliveryOriginal, deliveryRedirect } from './delivery.js';
 import { createLoginLink, useLoginLink, resetPasswordLink } from './loginlink.js';
 import { claimOrders, convertGuests } from './guests.js';
 import { statsHit } from './stats.js';
@@ -125,6 +129,8 @@ export default {
       // Todos los días a las 10 (Argentina): recordatorios a fotógrafos sin álbum y pausa de cuentas que no se usan.
       if (isOnboardingTick(event.scheduledTime)) { ctx.waitUntil(onboardingCron(env).catch(e => console.error('onboarding', e))); return; }
       ctx.waitUntil(matchPendingTransfers(env).catch(e => console.error('transferencias', e)));
+      // Cada 15 minutos: recordatorio de compras sin terminar (mail y WhatsApp).
+      if (new Date(event.scheduledTime).getUTCMinutes() % 15 === 5) ctx.waitUntil(remindPending(env).catch(e => console.error('recordatorios', e)));
       ctx.waitUntil(publishScheduled(env).catch(e => console.error('publicación programada', e)));
       ctx.waitUntil(convertGuests(env).catch(e => console.error('invitados', e)));
       ctx.waitUntil(drainPushQueue(env).catch(e => { console.error('push', e); return 99; })
@@ -150,6 +156,8 @@ async function route(req, env, ctx) {
     const sub = host.match(/^([a-z0-9-]+)\.quieromisfotos\.com\.ar$/)?.[1];
     const ours = /(^|\.)(quieromisfotos\.com\.ar|solucionescotidianas\.com\.ar|workers\.dev)$/.test(host) || host === 'localhost';
     // ver.quieromisfotos.com.ar: links para compartir con vista previa al instante (share.js).
+    if (sub === 'ver' && parts[0] === 'a' && parts[1] && parts.length === 2) return deliveryRedirect(env, url, parts[1].toLowerCase());
+    if (sub === 'ver' && parts[0] === 'p' && parts[1] && parts.length === 2) return orderShortRedirect(env, parts[1]);
     if (sub === 'ver') return sharePage(req, env, ctx);
     const isSite = (sub && !['api', 'fotos', 'www', 'prueba', 'ver'].includes(sub)) || !ours;
     if (isSite && url.pathname === '/robots.txt') {
@@ -193,6 +201,7 @@ async function route(req, env, ctx) {
   if (m === 'POST' && url.pathname === '/mp/disconnect') return disconnect(req, env);
   if (m === 'GET' && url.pathname === '/mp/account') return mpAccount(req, env);
   if (m === 'POST' && url.pathname === '/mp/webhook') return webhook(req, env);
+  if (url.pathname === '/wa/webhook') return m === 'GET' ? waVerify(env, url) : waWebhook(req, env, ctx);
   if (m === 'POST' && url.pathname === '/checkout') return checkout(req, env);
   if (m === 'POST' && url.pathname === '/orders/recover') return recoverOrders(req, env);
   if (m === 'POST' && url.pathname === '/tags') return createTag(req, env);
@@ -202,6 +211,7 @@ async function route(req, env, ctx) {
   if (m === 'POST' && url.pathname === '/photographers/reactivate') return reactivatePhotographer(req, env);
   if ((m === 'GET' || m === 'POST') && url.pathname === '/photographers/baja') return bajaPage(req, env);
   if (m === 'POST' && url.pathname === '/admin/users/verify') return verifyAccount(req, env);
+  if (m === 'POST' && parts[0] === 'admin' && parts[1] === 'orders' && parts[3] === 'mail' && parts.length === 4) return resendPurchaseMail(req, env, parts[2]);
   if (m === 'POST' && url.pathname === '/admin/ig/posted') return igPostedRequest(req, env);
   if (m === 'POST' && url.pathname === '/admin/users/reset') return resetPasswordLink(req, env);
   if (m === 'POST' && url.pathname === '/team/join') return teamJoin(req, env);
@@ -256,6 +266,20 @@ async function route(req, env, ctx) {
     if (parts[2] === 'guest') return guestOrder(req, env, parts[1]);
     if (parts[2] === 'link') return orderLink(req, env, parts[1]);
     if (parts[2] === 'mark-paid') return markPaid(req, env, parts[1]);
+    if (parts[2] === 'wa') return orderWaLink(req, env, parts[1]);
+  }
+  // Entregas privadas
+  if (m === 'POST' && parts[0] === 'delivery' && ID_RE.test(parts[1] || '') && parts.length === 3) {
+    if (parts[2] === 'access') return setAccess(req, env, parts[1]);
+    if (parts[2] === 'direct') return getDirect(req, env, parts[1]);
+    if (parts[2] === 'delete') return deleteDelivery(req, env, parts[1]);
+  }
+  if (parts[0] === 'a' && parts[1]) {
+    const slug = parts[1].toLowerCase();
+    if (m === 'GET' && parts.length === 2) return deliveryInfo(req, env, slug);
+    if (m === 'POST' && parts[2] === 'login' && parts.length === 3) return deliveryLogin(req, env, slug);
+    if (m === 'GET' && parts[2] === 'photos' && parts.length === 3) return deliveryPhotos(req, env, slug);
+    if (m === 'POST' && parts[2] === 'original' && parts.length === 4) return deliveryOriginal(req, env, slug, parts[3]);
   }
   if (m === 'GET' && parts[0] === 'dl' && parts.length === 2) return download(req, env, parts[1]);
   if (m === 'POST' && parts[0] === 'review' && parts[1] === 'original' && ID_RE.test(parts[2] || '')) return reviewOriginal(req, env, parts[2]);
@@ -293,13 +317,29 @@ async function uploadSession(req, env) {
       await canUploadForTeam(env, uid, team, ev);
       role = 'member';
       owner = team;
+    } else if (ev.delivery && (ev.photographerUids || []).includes(uid)) {
+      // Entrega privada: cupo propio de entregas activas a la vez (no cuenta en los álbumes de venta).
+      role = 'member';
+      if (!isSuper) {
+        const stP = await adminGet(env, 'settings/platform').catch(() => null) || {};
+        const fromStaging = /^https:\/\/prueba\.quieromisfotos\.com\.ar$/.test(req.headers.get('Origin') || '');
+        if (!stP.deliveriesEnabled && !fromStaging) throw httpError(403, 'Las entregas privadas todavía no están disponibles.');
+        const r = rulesFor(user, stP);
+        if (!(r.deliveries > 0)) throw httpError(403, 'Las entregas privadas están en los planes pagos. Pasate a un plan para subir fotos.');
+        const evs = await adminQuery(env, 'events', { filters: [['photographerUids', 'array-contains', uid]], limit: 300 });
+        const others = evs.filter(e => e.id !== eid && e.delivery);
+        const sets = others.length ? await adminGetMany(env, others.map(e => `events/${e.id}/sets/${uid}`)) : [];
+        const busy = others.filter((e, i) => setActive(sets[i]));
+        const thisSet = await adminGet(env, `events/${eid}/sets/${uid}`).catch(() => null);
+        if (!setActive(thisSet) && busy.length >= r.deliveries) throw httpError(403, `Tu plan permite ${r.deliveries} entrega${r.deliveries === 1 ? '' : 's'} activa${r.deliveries === 1 ? '' : 's'} a la vez y ya las tenés. Esperá a que venza alguna o pasate a un plan con más entregas.`);
+      }
     } else if ((ev.photographerUids || []).includes(uid)) {
       role = 'member';
       // Álbumes activos a la vez (con fotos y originales guardados), según el plan (Plataforma), más los de prueba.
       const max = isSuper ? Infinity : activeAlbumLimit(user, await adminGet(env, 'settings/platform').catch(() => null) || {});
       if (Number.isFinite(max)) {
         const evs = await adminQuery(env, 'events', { filters: [['photographerUids', 'array-contains', uid]], limit: 300 });
-        const others = evs.filter(e => e.id !== eid);
+        const others = evs.filter(e => e.id !== eid && !e.delivery);
         const sets = others.length ? await adminGetMany(env, others.map(e => `events/${e.id}/sets/${uid}`)) : [];
         const busy = others.filter((e, i) => setActive(sets[i]));
         if (busy.length >= max) throw httpError(403, max > 1
@@ -310,7 +350,8 @@ async function uploadSession(req, env) {
     else throw httpError(403, 'No participás en este evento');
   }
   const exp = Math.floor(Date.now() / 1000) + SESSION_TTL;
-  const token = await signToken({ typ: 'up', uid: owner, ...(owner !== uid ? { by: uid } : {}), eid, role, exp }, env.UPLOAD_SECRET);
+  const dlv = !!(eid && role === 'member' && (await adminGet(env, `events/${eid}`).catch(() => null))?.delivery);
+  const token = await signToken({ typ: 'up', uid: owner, ...(owner !== uid ? { by: uid } : {}), eid, role, ...(dlv ? { dlv: 1 } : {}), exp }, env.UPLOAD_SECRET);
   return json({ token, exp, publicBase: publicBase(req, env) });
 }
 
@@ -338,7 +379,11 @@ async function uploadPhotoPart(req, env, kind, eid, pid, ctx) {
 
   const base = `e/${eid}/${s.uid}/${pid}`;
   // Tope de fotos del álbum (según el plan + packs comprados): se controla al empezar cada foto.
-  if (kind === 'preview') {
+  if (kind === 'preview' && s.dlv) {
+    const [set, st, user] = await adminGetMany(env, [`events/${eid}/sets/${s.uid}`, 'settings/platform', `users/${s.uid}`]);
+    const max = rulesFor(user, st || {}).deliveryPhotos;
+    if (max > 0 && (set?.photoCount || 0) >= max) throw httpError(402, `Llegaste al tope de ${max.toLocaleString('es-AR')} fotos por entrega de tu plan.`);
+  } else if (kind === 'preview') {
     const [set, st, user] = await adminGetMany(env, [`events/${eid}/sets/${s.uid}`, 'settings/platform', `users/${s.uid}`]);
     const maxPhotos = set ? await albumLimitFor(env, s.uid, eid, set, st, user) : 0;
     if (maxPhotos > 0 && (set.photoCount || 0) >= maxPhotos) throw httpError(402, fullMsg(maxPhotos, isFree(user)));
@@ -426,7 +471,7 @@ function corsHeaders(req, env) {
   return ok ? {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Upload-Token',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Upload-Token, X-Delivery-Token',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   } : { Vary: 'Origin' };

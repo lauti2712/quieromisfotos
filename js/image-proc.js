@@ -66,7 +66,7 @@ export async function processFile(file, wm, logo = null, { optimize = false, sca
       drawWatermark(base.getContext('2d'), base.width, base.height, wm, logo, seed);
       drawWatermark(thumbC.getContext('2d'), thumbC.width, thumbC.height, wm, logo, seed);
     }
-    const [preview, thumb] = await Promise.all([toBlob(base, side <= 800 ? 0.74 : 0.82), toBlob(thumbC, 0.7)]);
+    const [preview, thumb] = await Promise.all([toBlob(base, side <= 800 ? 0.74 : 0.86), toBlob(thumbC, side <= 800 ? 0.7 : 0.78)]);
     const takenAt = takenAt0;
     // takenAtExact: la hora sale de la cámara (EXIF); si no, es la del archivo (en el celular, suele ser cuando se eligió).
     return { preview, thumb, original, scan: scanBlob, width, height, takenAt: takenAt || file.lastModified || Date.now(), takenAtExact: !!takenAt };

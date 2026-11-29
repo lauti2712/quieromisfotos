@@ -18,6 +18,7 @@
 import { adminGet, adminGetMany, adminCommit, adminSet, adminUpdate, adminQuery } from './admin.js';
 import { requireUser } from './firebase.js';
 import { json, httpError } from './http.js';
+import { deliveryGateForEvent } from './delivery-gate.js';
 
 const ID_RE = /^[A-Za-z0-9_-]{6,40}$/;
 const B64_RE = /^[A-Za-z0-9+/]{171}=$/; // 128 bytes
@@ -56,7 +57,7 @@ export async function addFaces(req, env, s, eid) {
   // La galería muestra el botón de selfie cuando el álbum ya tiene fotos procesadas.
   const n = Object.keys(idx.items).length;
   await adminCommit(env, [{ update: `events/${eid}/sets/${s.uid}`, data: { facesPhotos: n, facesAt: new Date() }, mask: ['facesPhotos', 'facesAt'] }]).catch(() => {});
-  await matchSavedFaces(env, eid, s.uid, items).catch(e => console.error('caras guardadas', e));
+  if (!s.dlv) await matchSavedFaces(env, eid, s.uid, items).catch(e => console.error('caras guardadas', e));
   return json({ ok: true, photos: n });
 }
 
@@ -83,14 +84,15 @@ export async function matchFaces(req, env, ctx, eid) {
 
   const { d } = await req.json().catch(() => ({}));
   if (!Array.isArray(d) || d.length !== 128 || !d.every(x => Number.isFinite(x) && Math.abs(x) < 2)) throw httpError(400, 'Pedido inválido');
-  const { files } = await searchable(env, eid);
+  const { files } = await searchable(env, eid, req);
   return json({ photos: await bestMatches(env, files, d), searched: files.length > 0 });
 }
 
 // Índices del evento donde se puede buscar: evento publicado, búsqueda por caras encendida y álbum con la selfie activada.
-async function searchable(env, eid) {
+async function searchable(env, eid, req) {
   const [ev, st] = await adminGetMany(env, [`events/${eid}`, 'settings/platform']);
-  if (!ev || ev.status !== 'published') throw httpError(404, 'El evento no está disponible');
+  if (ev?.delivery) await deliveryGateForEvent(req, env, eid, ev); // entrega privada: con el permiso del álbum
+  else if (!ev || ev.status !== 'published') throw httpError(404, 'El evento no está disponible');
   if (st?.selfieEnabled === false) throw httpError(404, 'La búsqueda por caras no está disponible');
   const uids = ev.photographerUids || [];
   const sets = uids.length ? await adminGetMany(env, uids.map(u => `events/${eid}/sets/${u}`)) : [];
@@ -126,9 +128,15 @@ const boxesCacheKey = eid => new Request(`https://qmf-faces.internal/boxes/${eid
 
 export async function faceBoxes(req, env, ctx, eid) {
   const ck = boxesCacheKey(eid);
+  if (req.headers.get('X-Delivery-Token')) {
+    const { boxFiles } = await searchable(env, eid, req);
+    const boxes = {};
+    for (const f of boxFiles) Object.assign(boxes, (await readIndex(env, f.key)).items || {});
+    return json({ boxes });
+  }
   const hit = await caches.default.match(ck);
   if (hit) return new Response(hit.body, hit);
-  const { boxFiles } = await searchable(env, eid);
+  const { boxFiles } = await searchable(env, eid, req);
   const boxes = {};
   for (const f of boxFiles) Object.assign(boxes, (await readIndex(env, f.key)).items || {});
   const res = json({ boxes });
@@ -140,7 +148,7 @@ export async function faceBoxes(req, env, ctx, eid) {
 export async function tapFace(req, env, eid) {
   const { p, i } = await req.json().catch(() => ({}));
   if (!ID_RE.test(p || '') || !Number.isInteger(i) || i < 0 || i >= MAX_FACES_PER_PHOTO) throw httpError(400, 'Pedido inválido');
-  const { files, tap } = await searchable(env, eid);
+  const { files, tap } = await searchable(env, eid, req);
   // La huella de esa cara: del índice del álbum de la foto (si el fotógrafo dejó activado tocar caras).
   let d = null;
   for (const f of files.filter(o => tap.has(o.key.split('/')[2]))) {

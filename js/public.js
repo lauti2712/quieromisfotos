@@ -58,6 +58,7 @@ function route() {
   drawRecentBar(parts[0]); // compras de este dispositivo que todavía no abrió pagadas
   if (parts[0] === 'evento' && parts[1]) return run(() => renderEvent(parts[1]));
   if (parts[0] === 'f' && parts[1]) return run(() => renderProfile(parts[1]));
+  if (parts[0] === 'a' && parts[1]) return run(async () => (await import('./delivery-view.js')).renderDelivery(app, parts[1], parseHash().query));
   if (parts[0] === 'carrito') return run(() => renderCart(app));
   if (parts[0] === 'cuenta') return run(async () => { await renderAccount(app); app.insertAdjacentHTML('beforeend', recentOrdersHtml()); });
   if (parts[0] === 'recuperar') return run(() => renderRecover(app));

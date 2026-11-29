@@ -6,6 +6,7 @@
 //        -> borra las fotos; las que tienen una venta con descarga vigente solo se ocultan.
 import { adminGet, adminGetMany, adminQuery, adminCommit } from './admin.js';
 import { rulesFor, isFree } from './plans.js';
+import { deliveryDays } from '../../js/plans-core.js';
 import { albumLimitFor, fullMsg } from './quota.js';
 import { json, httpError } from './http.js';
 
@@ -41,8 +42,9 @@ export async function commitPhoto(req, env, s, eid, pid, publicBase) {
     return json({ ok: true, already: true, expiresAt: set?.expiresAt?.getTime?.() || null });
   }
   if (!set) throw httpError(409, 'Guardá primero los datos de tu álbum en este evento');
-  const max = await albumLimitFor(env, s.uid, eid, set, st, user);
-  if (max > 0 && (set.photoCount || 0) >= max) throw httpError(402, fullMsg(max, isFree(user)));
+  const dlv = !!s.dlv; // entrega privada (lo marca la sesión de subida según el evento)
+  const max = dlv ? rulesFor(user, st || {}).deliveryPhotos : await albumLimitFor(env, s.uid, eid, set, st, user);
+  if (max > 0 && (set.photoCount || 0) >= max) throw httpError(402, dlv ? `Llegaste al tope de ${max.toLocaleString('es-AR')} fotos por entrega de tu plan.` : fullMsg(max, isFree(user)));
 
   const subs = (set.subalbums || []).map(x => x.id);
   const subalbumId = subs.includes(b.subalbumId) ? b.subalbumId : '';
@@ -57,7 +59,8 @@ export async function commitPhoto(req, env, s, eid, pid, publicBase) {
     bytes: orig.size, fileBytes: Math.max(0, Math.round(Number(b.fileBytes) || orig.size)), bytesPublic,
     takenAt: new Date(takenAt), fileName: String(b.fileName || '').slice(0, 120),
     ...(b.takenAtExact === false ? { takenAtExact: false } : {}), // sin hora de cámara: el filtro horario puede no ubicarla
-    bibs: [], hidden: false, originalDeleted: false, createdAt: new Date(now),
+    // Entrega privada: oculta siempre (la base no la deja leer a nadie más que al fotógrafo); la ve el cliente por el Worker.
+    bibs: [], hidden: dlv, ...(dlv ? { delivery: true } : {}), originalDeleted: false, createdAt: new Date(now),
     uploadedBy: s.by || s.uid, // quién sacó la foto (en el plan Empresas, el colaborador)
   };
   const setPath = `events/${eid}/sets/${s.uid}`;
@@ -72,20 +75,22 @@ export async function commitPhoto(req, env, s, eid, pid, publicBase) {
   // Tarjeta del evento: el nombre del fotógrafo (con su primera foto) y, si no eligió portada, una de sus fotos.
   // Se pone con la primera y se cambia con la foto 15 (suele ser más representativa que la primera de la tanda).
   const n = set.photoCount || 0;
+  if (dlv && n === 0) ops.push({ update: setPath, data: { delivery: true }, mask: ['delivery'] });
   if (n === 0 || n === 14) {
     const ev = await adminGet(env, `events/${eid}`).catch(() => null);
     if (ev) {
-      if (n === 0 && user?.displayName) ops.push({ union: `events/${eid}`, field: 'photographerNames', values: [user.displayName] });
+      if (n === 0 && user?.displayName && !dlv) ops.push({ union: `events/${eid}`, field: 'photographerNames', values: [user.displayName] });
       if (!ev.coverUrl && (n === 0 ? !ev.autoCoverUrl : true)) ops.push({ update: `events/${eid}`, data: { autoCoverUrl: photo.previewUrl }, mask: ['autoCoverUrl'] });
     }
   }
   // El plazo de venta arranca con la primera foto (una sola vez), según el plan del fotógrafo.
   let expiresAt = set.expiresAt?.getTime?.() || null;
   if (!expiresAt) {
-    expiresAt = now + rulesFor(user, st || {}).days * DAY;
+    const r = rulesFor(user, st || {});
+    expiresAt = now + (dlv ? deliveryDays(r) : r.days) * DAY;
     ops.push({ update: setPath, data: { expiresAt: new Date(expiresAt) } });
     // Hasta cuándo se vende el evento (el álbum que más dura).
-    const ev = await adminGet(env, `events/${eid}`).catch(() => null);
+    const ev = dlv ? null : await adminGet(env, `events/${eid}`).catch(() => null);
     if (ev && expiresAt > (ev.saleUntil?.getTime?.() || 0)) ops.push({ update: `events/${eid}`, data: { saleUntil: new Date(expiresAt) }, mask: ['saleUntil'] });
   }
   const ok = await adminCommit(env, ops);

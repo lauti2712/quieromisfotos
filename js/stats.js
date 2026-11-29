@@ -60,3 +60,10 @@ export const trackCartAdd = (eventId, uid) => bump(eventId, 'ca', uid);
 window.addEventListener('pagehide', flush);
 window.addEventListener('hashchange', flush);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+
+// Embudo de compra (anónimo): abrió el carrito, dejó su contacto, tocó Pagar, volvió de Mercado Pago sin pagar.
+// Una vez por paso y sesión; el Worker cuenta una por persona cada 6 horas.
+export function trackFunnel(step) {
+  if (!once(`qmf.fn.${step}`)) return;
+  send({ kind: 'funnel', step });
+}

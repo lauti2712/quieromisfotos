@@ -24,6 +24,7 @@ export function uploadsInProgress() {
 export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs = false, team = '', me = '', others = () => [] }) {
   const subs = (set.subalbums || []).slice().sort((a, b) => a.order - b.order);
   const subName = id => subs.find(s => s.id === id)?.name || 'Sin sub-álbum';
+  const dlv = !!ev.delivery; // entrega privada: sin marca de agua, sin precios ni dorsales, fotos siempre ocultas al público
   const subOptions = (sel = '') => `<option value="">Sin sub-álbum</option>${subs.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}`;
 
   box.innerHTML = `
@@ -35,12 +36,15 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
       <label class="dropzone" id="dz">
         <input type="file" id="up-files" multiple accept="image/jpeg,image/png,image/webp" hidden>
         <strong>Arrastrá las fotos acá</strong>
-        <span class="muted small">o tocá para elegirlas · JPG, PNG o WEBP · la marca de agua se aplica en tu dispositivo</span>
+        <span class="muted small">o tocá para elegirlas · JPG, PNG o WEBP · ${dlv ? 'sin marca de agua: es una entrega privada' : 'la marca de agua se aplica en tu dispositivo'}</span>
       </label>
-      <div class="notice small stack" style="margin:0;gap:4px">
+      ${dlv ? `<div class="notice small stack" style="margin:0;gap:4px">
+        <span>🔒 <strong>Entrega privada.</strong> Las fotos no aparecen en el sitio ni en Google: las ve solo quien tenga el link y la clave. Se ven sin marca de agua y se descargan en su calidad original.</span>
+        <span>💾 <strong>No borres los originales de tu computadora o disco.</strong> La entrega se borra sola cuando vence.</span>
+      </div>` : `<div class="notice small stack" style="margin:0;gap:4px">
         <span>🛡️ <strong>Tus fotos no corren riesgo.</strong> Los compradores solo ven una <strong>vista previa</strong>: más chica, de menor calidad y con marca de agua. El original queda guardado en privado y solo lo descarga quien la compra, <strong>tal cual lo subiste</strong>.</span>
         <span>💾 <strong>No borres los originales de tu computadora o disco.</strong> Los guardamos para vender y entregar las fotos mientras el álbum está a la venta, pero no garantizamos que queden guardados para siempre (se borran cuando el álbum se cierra o vence).</span>
-      </div>
+      </div>`}
       <div id="up-cut"></div>
       <p class="muted small mobile-only" style="margin:6px 0 0">📱 Desde el celular: dejá esta pantalla abierta mientras sube (si bloqueás el celular o cambiás de app, se pausa). Si se corta la conexión o volvés después, sigue sola desde donde quedó.</p>
       <div id="up-big" class="up-big hidden"></div>
@@ -65,10 +69,10 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
         <span class="muted small" id="ph-sel"></span>
         <span class="spacer" style="flex:1"></span>
         <select id="ph-move" style="width:auto" disabled><option value="-">Mover a…</option>${subOptions().replace('value=""', 'value="__none"')}</select>
-        ${team ? '' : '<button class="btn sm" id="ph-price" disabled title="Precio distinto o fuera de packs para las fotos elegidas">💲 Precio</button>'}
-        <button class="btn sm" id="ph-bibs" disabled title="Corregir los dorsales de la foto seleccionada">🔢 Dorsales</button>
-        <button class="btn sm" id="ph-hide" disabled>Ocultar</button>
-        <button class="btn sm" id="ph-show" disabled>Mostrar</button>
+        ${team || dlv ? '' : '<button class="btn sm" id="ph-price" disabled title="Precio distinto o fuera de packs para las fotos elegidas">💲 Precio</button>'}
+        <button class="btn sm ${dlv ? 'hidden' : ''}" id="ph-bibs" disabled title="Corregir los dorsales de la foto seleccionada">🔢 Dorsales</button>
+        <button class="btn sm ${dlv ? 'hidden' : ''}" id="ph-hide" disabled>Ocultar</button>
+        <button class="btn sm ${dlv ? 'hidden' : ''}" id="ph-show" disabled>Mostrar</button>
         <button class="btn sm danger" id="ph-del" disabled>Borrar</button>
       </div>
       <div id="ph-grid" class="photo-grid"></div>
@@ -118,10 +122,10 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
   function draw() {
     $('#ph-count').textContent = `(${set.photoCount || 0} · ${fmtBytes(setBytes(set))})`;
     $('#ph-grid').innerHTML = photos.length ? photos.map(p => `
-      <label class="ph ${p.hidden ? 'is-hidden' : ''} ${selected.has(p.id) ? 'sel' : ''}" data-id="${p.id}">
+      <label class="ph ${p.hidden && !dlv ? 'is-hidden' : ''} ${selected.has(p.id) ? 'sel' : ''}" data-id="${p.id}">
         <img src="${esc(p.thumbUrl)}" alt="" loading="lazy">
         <input type="checkbox" ${selected.has(p.id) ? 'checked' : ''}>
-        <span class="ph-meta">${p.hidden ? '<span class="pill warn">Oculta</span>' : ''}${subs.length ? `<span class="pill">${esc(subName(p.subalbumId))}</span>` : ''}${names && p.uploadedBy && p.uploadedBy !== uid ? `<span class="pill" title="La sacó">📷 ${esc(names[p.uploadedBy] || 'Ex miembro')}</span>` : ''}${p.price > 0 ? `<span class="pill accent" title="Precio especial, fuera de packs">💲 ${fmtMoney(p.price)}</span>` : p.noPack ? '<span class="pill accent">Fuera de packs</span>' : ''}${(p.bibs || []).length ? `<span class="pill ok" title="Dorsales">#${p.bibs.map(esc).join(' #')}</span>` : ''}</span>
+        <span class="ph-meta">${p.hidden && !dlv ? '<span class="pill warn">Oculta</span>' : ''}${subs.length ? `<span class="pill">${esc(subName(p.subalbumId))}</span>` : ''}${names && p.uploadedBy && p.uploadedBy !== uid ? `<span class="pill" title="La sacó">📷 ${esc(names[p.uploadedBy] || 'Ex miembro')}</span>` : ''}${p.price > 0 ? `<span class="pill accent" title="Precio especial, fuera de packs">💲 ${fmtMoney(p.price)}</span>` : p.noPack ? '<span class="pill accent">Fuera de packs</span>' : ''}${(p.bibs || []).length ? `<span class="pill ok" title="Dorsales">#${p.bibs.map(esc).join(' #')}</span>` : ''}</span>
       </label>`).join('') : '<div class="empty" style="grid-column:1/-1">Todavía no subiste fotos a este evento.</div>';
     $$('#ph-grid .ph input').forEach(cb => cb.onchange = () => {
       const id = cb.closest('.ph').dataset.id;
@@ -280,6 +284,7 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
   }
   let up;
   if (activeUploader?.busy() && activeUploader.eventId === ev.id && (activeUploader.team || '') === team) { up = activeUploader; up.setHandlers(handlers); }
+  else if (dlv) up = activeUploader = createUploader({ eventId: ev.id, uid, team, wm: null, logo: null, optimize: settings.optimizeOriginals !== false, bibs: false, faces: settings.selfieEnabled !== false && set.selfie !== false, protect: null, side: 1600, ...handlers });
   else up = activeUploader = createUploader({ eventId: ev.id, uid, team, wm: bibs && settings.bibsEnabled !== false ? { ...wm, mesh: false } : wm, logo, optimize: settings.optimizeOriginals !== false, bibs: bibs && settings.bibsEnabled !== false, faces: settings.selfieEnabled !== false && set.selfie !== false, protect: protectOf(settings, set.protectLevel), ...handlers });
   let drawT;
   const scheduleDraw = () => { clearTimeout(drawT); drawT = setTimeout(() => document.body.contains(box) && draw(), 400); };
