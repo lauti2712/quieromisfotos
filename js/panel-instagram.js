@@ -17,9 +17,9 @@ const PICK = 6;       // fotos elegidas por defecto para el carrusel
 // Tope de fotos: Instagram admite 10 imágenes por carrusel (portada + fotos + cierre).
 // Una foto por imagen: 8. Plantilla de 4 por imagen: 8 imágenes × 4 = 32.
 const MAX_BY = { one: 8, grid: 32 };
-const SHARP_SIDE = 720;   // lado mayor de las fotos nítidas que se usan (las de la plantilla se ven a ~520 px)
-const SHARP_BLUR = 0.6;   // desenfoque leve sobre las nítidas
-const JPEG_Q = 0.8;       // calidad de las imágenes que se bajan
+const SHARP_SIDE = 540;   // lado mayor de las fotos nítidas que se usan (las de la plantilla se ven a ~520 px)
+const SHARP_BLUR = 1;     // desenfoque leve sobre las nítidas
+const JPEG_Q = 0.72;       // calidad de las imágenes que se bajan
 const LAYOUTS = [['grid', '▦ 4 fotos por imagen'], ['one', '▢ 1 foto por imagen']];
 
 // Paletas: fondo (degradé bg → bg2), acento (pastillas), texto principal / secundario / apagado.
