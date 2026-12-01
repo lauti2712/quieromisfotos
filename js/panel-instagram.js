@@ -14,7 +14,13 @@ import { loadImg, viaApi, cover, wrap, download, toBlob, slug, FONT, ORANGE, ass
 
 const NEW_DAYS = 7;   // "Nuevo": álbumes de eventos de la última semana
 const PICK = 6;       // fotos elegidas por defecto para el carrusel
-const MAX_PICK = 9;   // tope de fotos (Instagram admite 10 por carrusel; la portada ocupa una)
+// Tope de fotos: Instagram admite 10 imágenes por carrusel (portada + fotos + cierre).
+// Una foto por imagen: 8. Plantilla de 4 por imagen: 8 imágenes × 4 = 32.
+const MAX_BY = { one: 8, grid: 32 };
+const SHARP_SIDE = 720;   // lado mayor de las fotos nítidas que se usan (las de la plantilla se ven a ~520 px)
+const SHARP_BLUR = 0.6;   // desenfoque leve sobre las nítidas
+const JPEG_Q = 0.8;       // calidad de las imágenes que se bajan
+const LAYOUTS = [['grid', '▦ 4 fotos por imagen'], ['one', '▢ 1 foto por imagen']];
 
 // Paletas: fondo (degradé bg → bg2), acento (pastillas), texto principal / secundario / apagado.
 export const PALETTES = [
@@ -108,6 +114,8 @@ async function openBuilder(row, out, btn, { posts, onTitle }) {
     const savedIds = (saved?.photoIds || []).filter(id => all.some(p => p.id === id));
     const sel = new Set(savedIds.length ? savedIds : [0, 1, 2, 3, 4, 5].map(i => all[Math.floor((i * all.length) / PICK)]?.id).filter(Boolean));
     let pal = saved?.palette || nextPalette(posts);
+    let layout = saved?.layout || 'grid';
+    const maxPick = () => MAX_BY[layout];
     out.innerHTML = `<div class="stack" style="margin-top:10px">
       <div class="row" style="gap:6px;align-items:flex-end;flex-wrap:wrap">
         <label class="field" style="flex:1;min-width:220px;margin:0">Nombre del álbum <span class="muted small">(corregilo si tiene algún error: cambia también en el sitio)</span>
@@ -116,21 +124,30 @@ async function openBuilder(row, out, btn, { posts, onTitle }) {
       </div>
       <div class="field" style="margin:0"><span>Colores</span>
         <div class="row" style="gap:6px;flex-wrap:wrap" data-pals>${PALETTES.map(p => `<button type="button" class="chip ${p.id === pal ? 'on' : ''}" data-pal="${p.id}"><span style="display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;background:linear-gradient(135deg,${p.bg} 50%,${p.accent} 50%);border:1px solid var(--border)"></span> ${esc(p.name)}</button>`).join('')}</div></div>
+      <div class="field" style="margin:0"><span>Formato del carrusel</span>
+        <div class="row" style="gap:6px;flex-wrap:wrap">${LAYOUTS.map(([id, l]) => `<button type="button" class="chip ${id === layout ? 'on' : ''}" data-lay="${id}">${l}</button>`).join('')}</div></div>
       ${u.igSharp !== false
         ? `<label class="check" style="margin:0"><input type="checkbox" data-sharp ${saved?.sharp === false ? '' : 'checked'}> <span>Fotos nítidas desde los originales, con un sello liviano <span class="muted small">(el fotógrafo lo permite)</span></span></label>`
         : '<div class="notice small" style="margin:0">🛡️ Este fotógrafo prefiere que no usemos sus fotos nítidas: van las muestras protegidas del álbum.</div>'}
-      <p class="small" style="margin:0">Tocá las fotos para elegir cuáles van (hasta ${MAX_PICK}). Las 3 primeras elegidas arman la portada.</p>
+      <p class="small" style="margin:0" data-pickhint>Tocá las fotos para elegir cuáles van (hasta ${maxPick()}). Las 3 primeras elegidas arman la portada.</p>
       <div class="ig-pick">${all.map(p => `<button type="button" data-pid="${p.id}" class="${sel.has(p.id) ? 'on' : ''}"><img src="${esc(p.thumbUrl || p.previewUrl)}" alt="" loading="lazy"></button>`).join('')}</div>
       <div><button class="btn primary" data-make>🎨 ${saved ? 'Generar de nuevo' : 'Generar imágenes'}</button></div>
       <div data-res></div></div>`;
     $$('[data-pid]', out).forEach(b => b.onclick = () => {
       const id = b.dataset.pid;
       if (sel.has(id)) sel.delete(id);
-      else if (sel.size >= MAX_PICK) return toast(`Hasta ${MAX_PICK} fotos.`, 'error');
+      else if (sel.size >= maxPick()) return toast(`Hasta ${maxPick()} fotos con este formato.`, 'error');
       else sel.add(id);
       b.classList.toggle('on', sel.has(id));
     });
     $$('[data-pal]', out).forEach(b => b.onclick = () => { pal = b.dataset.pal; $$('[data-pal]', out).forEach(x => x.classList.toggle('on', x === b)); });
+    $$('[data-lay]', out).forEach(b => b.onclick = () => {
+      layout = b.dataset.lay;
+      $$('[data-lay]', out).forEach(x => x.classList.toggle('on', x === b));
+      $('[data-pickhint]', out).textContent = `Tocá las fotos para elegir cuáles van (hasta ${maxPick()}). Las 3 primeras elegidas arman la portada.${layout === 'grid' ? ' Van de a 4 por imagen: conviene elegir múltiplos de 4 (8, 12, 16…).' : ''}`;
+      // Con 1 por imagen el tope es menor: se quitan las últimas elegidas.
+      [...sel].slice(maxPick()).forEach(id => { sel.delete(id); $(`[data-pid="${id}"]`, out)?.classList.remove('on'); });
+    });
     // Corregir el nombre (errores de tipeo): se guarda en el evento, con sus palabras de búsqueda.
     $('[data-title-save]', out).onclick = async e => {
       const name = $('[data-title]', out).value.trim();
@@ -152,9 +169,9 @@ async function openBuilder(row, out, btn, { posts, onTitle }) {
       const b = $('[data-make]', out); b.disabled = true; b.textContent = 'Generando…';
       try {
         const sharp = u.igSharp !== false && !!$('[data-sharp]', out)?.checked;
-        await render({ ev, uid, u, photos, pal: palOf(pal), modes, posts, row, sharp }, $('[data-res]', out));
+        await render({ ev, uid, u, photos, pal: palOf(pal), modes, posts, row, sharp, layout }, $('[data-res]', out));
         if (store) {
-          const data = { eventId: ev.id, uid, palette: pal, photoIds: photos.map(p => p.id), sharp, updatedAt: serverTimestamp() };
+          const data = { eventId: ev.id, uid, palette: pal, photoIds: photos.map(p => p.id), sharp, layout, updatedAt: serverTimestamp() };
           if (!saved?.createdAt && !posts.get(postId(ev.id, uid))?.createdAt) data.createdAt = serverTimestamp();
           await setDoc(doc(db, 'igPosts', postId(ev.id, uid)), data, { merge: true });
           posts.set(postId(ev.id, uid), { ...(posts.get(postId(ev.id, uid)) || {}), ...data, createdAt: posts.get(postId(ev.id, uid))?.createdAt || { toMillis: () => Date.now() } });
@@ -169,7 +186,7 @@ async function openBuilder(row, out, btn, { posts, onTitle }) {
   btn.disabled = false;
 }
 
-export async function render({ ev, uid, u, photos, pal, modes, posts, row, sharp = false }, box) {
+export async function render({ ev, uid, u, photos, pal, modes, posts, row, sharp = false, layout = 'grid' }, box) {
   box.innerHTML = `<p class="muted small" data-load>${sharp ? 'Bajando los originales…' : 'Dibujando…'}</p>`;
   let done = 0, fallback = 0;
   const one = async p => {
@@ -189,11 +206,15 @@ export async function render({ ev, uid, u, photos, pal, modes, posts, row, sharp
   const date = fmtDate(ev.date, { day: 'numeric', month: 'long' });
   const city = String(ev.city || u.zone || '').split(',')[0].trim(); // ciudad (sin la provincia, para que entre)
   const info = { ev, name, ig, date, logo, city, pal, modes, sharp };
-  const feed = [coverPost(info, imgs.slice(0, 3)), ...imgs.map((im, i) => photoPost(info, im, i + 2, imgs.length + 2)), closingPost(info, imgs.length + 2)];
+  // Plantilla: de a 4 fotos por imagen. Si no, una foto por imagen.
+  const groups = layout === 'grid' ? Array.from({ length: Math.ceil(imgs.length / 4) }, (_, k) => imgs.slice(k * 4, k * 4 + 4)) : imgs.map(im => [im]);
+  const total = groups.length + 2;
+  const feed = [coverPost(info, imgs.slice(0, 3)), ...groups.map((g, k) => (layout === 'grid' ? gridPost(info, g, k + 2, total) : photoPost(info, g[0], k + 2, total))), closingPost(info, total)];
   const story = storyPost(info, imgs.slice(0, 3));
   const base = slug(ev.name);
-  const files = await Promise.all(feed.map(async (c, i) => new File([await toBlob(c, 'image/jpeg', 0.92)], `${base}-${String(i + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg' })));
-  const storyFile = new File([await toBlob(story, 'image/jpeg', 0.92)], `${base}-historia.jpg`, { type: 'image/jpeg' });
+  // Calidad JPEG contenida: se ve bien en Instagram y deja menos detalle para que una IA reconstruya la foto desde una captura.
+  const files = await Promise.all(feed.map(async (c, i) => new File([await toBlob(c, 'image/jpeg', JPEG_Q)], `${base}-${String(i + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg' })));
+  const storyFile = new File([await toBlob(story, 'image/jpeg', JPEG_Q)], `${base}-historia.jpg`, { type: 'image/jpeg' });
   const link = eventUrl(ev.id, uid);
   const mentions = [ig, ...tags].filter(Boolean).map(h => `@${h}`).join(' ');
   const caption = `📸 Ya están las fotos de ${ev.name} (${date}).\nFotos de ${ig ? `@${ig}` : name}${city ? ` · 📍 ${city}` : ''}.${tags.length ? `\n${tags.map(t => `@${t}`).join(' ')}` : ''}\n\nBuscá la tuya${modes.how ? ` ${modes.how}` : ''} y descargá el original, sin marca de agua 👉 link en la bio\n\n#quieromisfotos #fotografiadeportiva #fotosdeportivas`;
@@ -318,19 +339,34 @@ function pill(ctx, text, x, y, { bg = ORANGE, fg = '#fff', size = 34 } = {}) {
   return h;
 }
 function rounded(ctx, im, x, y, w, h, r, zoom = 1) {
-  ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.clip(); cover(ctx, im, x, y, w, h, zoom); ctx.restore();
-  if (im.sealed) seal(ctx, x + w / 2, y + h / 2, Math.min(w, h) * 0.34, false);
+  ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.clip();
+  if (im.sealed) ctx.filter = `blur(${SHARP_BLUR}px)`; // un poco suave: no deja detalle fino para reconstruir
+  cover(ctx, im, x, y, w, h, zoom); ctx.restore();
+  if (im.sealed) { sealPattern(ctx, x, y, w, h); seal(ctx, x + w / 2, y + h / 2, Math.min(w, h) * 0.16, false); }
 }
-// Sello liviano para las fotos nítidas (originales): logo + dirección, semitransparente, en el centro.
+// Sello para las fotos nítidas (originales): logo + dirección en el centro y, en las fotos grandes, una trama diagonal
+// suave de la dirección (cuesta más recortarla o borrarla y se sigue viendo la foto).
 let SEAL_LOGO = null;
 function seal(ctx, cx, cy, size, withText = true) {
   ctx.save();
-  ctx.globalAlpha = 0.38;
-  ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = size * 0.08;
-  if (SEAL_LOGO) ctx.drawImage(SEAL_LOGO, cx - size / 2, cy - size / 2 - (withText ? size * 0.18 : 0), size, size);
+  ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = size * 0.1;
+  ctx.globalAlpha = 0.62;
+  if (SEAL_LOGO) ctx.drawImage(SEAL_LOGO, cx - size / 2, cy - size / 2 - (withText ? size * 0.2 : 0), size, size);
   if (withText) {
-    ctx.globalAlpha = 0.5; ctx.font = `800 ${Math.round(size * 0.2)}px ${FONT}`; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('quieromisfotos.com.ar', cx, cy + size * 0.55);
+    ctx.globalAlpha = 0.85; ctx.font = `900 ${Math.round(size * 0.22)}px ${FONT}`; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('quieromisfotos.com.ar', cx, cy + size * 0.58);
+  }
+  ctx.restore();
+}
+function sealPattern(ctx, x, y, w, h) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.translate(x + w / 2, y + h / 2); ctx.rotate(-Math.PI / 7);
+  ctx.globalAlpha = 0.16; ctx.fillStyle = '#fff'; ctx.font = `800 34px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = 4;
+  const step = 150, diag = Math.hypot(w, h);
+  for (let yy = -diag / 2, row = 0; yy < diag / 2; yy += step, row++) {
+    for (let xx = -diag / 2 + (row % 2) * 260; xx < diag / 2; xx += 520) ctx.fillText('QUIEROMISFOTOS.COM.AR', xx, yy);
   }
   ctx.restore();
 }
@@ -340,7 +376,8 @@ async function sharpImg(pid) {
   const res = await fetch(r.url);
   if (!res.ok) throw new Error('sin original');
   const bmp = await createImageBitmap(await res.blob());
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  // Achicado a SHARP_SIDE: nítida a la vista en el celular, pero con poca resolución para recortarla o "mejorarla" con IA.
+  const k = Math.min(1, SHARP_SIDE / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
   const ctx = c.getContext('2d'); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bmp, 0, 0, c.width, c.height);
   bmp.close?.();
@@ -389,11 +426,13 @@ function photoPost(i, im, n, total) {
   const { pal } = i;
   const [c, ctx] = canvas(1350);
   ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, W, 1350);
+  if (im.sealed) ctx.filter = `blur(${SHARP_BLUR}px)`;
   cover(ctx, im, 0, 0, W, 1350);
+  ctx.filter = 'none';
   const g = ctx.createLinearGradient(0, 0, 0, 1350);
   g.addColorStop(0, 'rgba(15,17,21,.6)'); g.addColorStop(0.18, 'rgba(15,17,21,0)'); g.addColorStop(0.72, 'rgba(15,17,21,0)'); g.addColorStop(1, 'rgba(15,17,21,.85)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, 1350);
-  if (im.sealed) seal(ctx, W / 2, 1350 / 2, 260);
+  if (im.sealed) { sealPattern(ctx, 0, 0, W, 1350); seal(ctx, W / 2, 1350 / 2, 150); }
   ctx.fillStyle = 'rgba(15,17,21,.72)'; ctx.beginPath(); ctx.roundRect(54, 58, 410, 88, 44); ctx.fill();
   brand(ctx, i.logo, 70, 70, pal, true);
   ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 10;
@@ -405,6 +444,24 @@ function photoPost(i, im, n, total) {
   const pw = ctx.measureText(t).width + 36;
   ctx.fillStyle = pal.accent; ctx.beginPath(); ctx.roundRect(W - 70 - pw, 1222, pw, 56, 28); ctx.fill();
   ctx.fillStyle = pal.onAccent; ctx.textAlign = 'center'; ctx.fillText(t, W - 70 - pw / 2, 1261); ctx.textAlign = 'left';
+  return c;
+}
+function gridPost(i, imgs, n, total) {
+  const { pal } = i;
+  const [c, ctx] = canvas(1350);
+  background(ctx, pal, 1350);
+  brand(ctx, i.logo, 60, 50, pal);
+  const t = `${n}/${total}`; ctx.font = `800 30px ${FONT}`;
+  const pw = ctx.measureText(t).width + 36;
+  ctx.fillStyle = pal.accent; ctx.beginPath(); ctx.roundRect(W - 60 - pw, 54, pw, 56, 28); ctx.fill();
+  ctx.fillStyle = pal.onAccent; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, W - 60 - pw / 2, 83); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+  const x = 40, y = 140, w = W - 80, h = 1080, g = 12;
+  if (imgs.length === 4) {
+    const cw = (w - g) / 2, ch = (h - g) / 2;
+    imgs.forEach((im, k) => rounded(ctx, im, x + (k % 2) * (cw + g), y + Math.floor(k / 2) * (ch + g), cw, ch, 22));
+  } else mosaic(ctx, imgs, x, y, w, h);
+  lines(ctx, i.ev.name, 60, 1272, 38, 800, pal.fg, W - 120, 1);
+  ctx.font = `600 28px ${FONT}`; ctx.fillStyle = pal.sub; ctx.fillText(`Fotos de ${credit(i)}`, 60, 1316, W - 120);
   return c;
 }
 function closingPost(i, n) {
@@ -469,11 +526,13 @@ async function reelVideo(i, imgs, onProgress) {
     if (f < INTRO + N * SLIDE) {
       const k = Math.floor((f - INTRO) / SLIDE), t = ((f - INTRO) % SLIDE) / SLIDE;
       ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, W, H);
+      if (imgs[k].sealed) ctx.filter = `blur(${SHARP_BLUR}px)`;
       cover(ctx, imgs[k], 0, 0, W, H, 1.15 - 0.13 * ease(t), (k % 2 ? -30 : 30) * (1 - ease(t)));
+      ctx.filter = 'none';
       const g = ctx.createLinearGradient(0, 0, 0, H);
       g.addColorStop(0, 'rgba(0,0,0,.5)'); g.addColorStop(0.25, 'rgba(0,0,0,0)'); g.addColorStop(0.7, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.7)');
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-      if (imgs[k].sealed) seal(ctx, W / 2, H / 2, 280);
+      if (imgs[k].sealed) { sealPattern(ctx, 0, 0, W, H); seal(ctx, W / 2, H / 2, 160); }
       ctx.fillStyle = 'rgba(15,17,21,.72)'; ctx.beginPath(); ctx.roundRect(54, 118, 410, 88, 44); ctx.fill();
       brand(ctx, i.logo, 70, 130, pal, true);
       ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 10;
