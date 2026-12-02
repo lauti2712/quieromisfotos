@@ -215,7 +215,7 @@ export async function viewTeamEvent(view, { owner, eid, uid, settings, tax }) {
       <p class="muted small" style="margin:0">Las fotos que subas van al álbum de ${esc(company.displayName || 'la empresa')}, con su marca de agua y sus precios. Las ventas las cobra la empresa.</p>
     </div>
     <div id="tm-photos"></div>`;
-  window.onqmfAlbumFull = () => toast(`El álbum de ${company.displayName || 'la empresa'} llegó a su tope de fotos. Avisale para que sume más.`, 'error');
+  window.onqmfAlbumFull = () => toast(`El álbum de ${company.displayName || 'la empresa'} se quedó sin espacio. Avisale para que sume más.`, 'error');
   await mountPhotos($('#tm-photos'), { ev, set, uid: owner, me: uid, team: owner, profile: company, settings, bibs: bibsOn(set, ev, tax) });
 }
 

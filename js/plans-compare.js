@@ -1,11 +1,11 @@
 // Comparativa de planes (tabla en la compu, tarjetas deslizables en el celular, mensual/anual).
 // Módulo puro (sin Firebase ni DOM): lo usan el panel (Planes y mi web), el sitio (#/soy-fotografo)
 // y tools/build-seo.py (la /soy-fotografo/ estática, vía node). Precios y condiciones: los de Plataforma.
-import { planSpec, BIB_FEE_PERCENT } from './plans-core.js';
+import { planSpec, BIB_FEE_PERCENT, photosInGB } from './plans-core.js';
 import { esc } from './text-core.js';
 
-export const PLAN_IDS = ['free', 'lite', 'web', 'webdomain', 'empresa'];
-export const PLAN_LABELS = { free: 'Gratis', lite: 'Profesional Lite', web: 'Profesional', webdomain: 'Profesional Premium', empresa: 'Empresas' };
+export const PLAN_IDS = ['free', 'web', 'webdomain'];
+export const PLAN_LABELS = { free: 'Gratis', lite: 'Lite', web: 'Pro', webdomain: 'Premium', empresa: 'Empresas' };
 
 const money = n => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR').replace(/,/g, '.');
 
@@ -23,7 +23,7 @@ export function planRows(st) {
   return [
     ['Comisión por venta*', v(id => fee(id))],
     ['Álbumes activos', v((id, p) => (p.albums > 0 ? `${p.albums} a la vez` : 'Ilimitados'))],
-    ['Fotos en total (entre todos tus álbumes)', v((id, p) => (p.totalPhotos > 0 ? `${Number(p.totalPhotos).toLocaleString('es-AR')}${paid(id) ? ' <span class="muted small">(ampliable)</span>' : ''}` : 'Sin tope'))],
+    ['Espacio para tus fotos (entre todos tus álbumes)', v((id, p) => (p.storageGB > 0 ? `${p.storageGB} GB <span class="muted small">(unas ${photosInGB(p.storageGB).toLocaleString('es-AR')} fotos${paid(id) ? ', ampliable' : ''})</span>` : 'Sin tope'))],
     ['Días de venta por álbum', v((id, p) => `${p.days} días`)],
     ['Elegís quién paga la tasa de servicio', v(() => true)],
     ['Marca de agua y protección de tus fotos', v(() => true)],
@@ -36,10 +36,9 @@ export function planRows(st) {
     ['Tu web (tunombre.quieromisfotos.com.ar)', v(id => webs(id))],
     ['Fotos de tu web sin marca de agua', v(id => webs(id))],
     ['Links cortos para tus álbumes', v(id => webs(id))],
-    ['Tu dominio .com.ar incluido', v(id => top(id))],
+    ['Tu dominio propio .com.ar', v((id, p) => (top(id) ? `Opcional · ${money(p.setup)} <span class="muted small">por única vez</span>` : false))],
     ['Destacado en el directorio', v((id, p) => !!p.featured)],
     ['Atención prioritaria', v(id => top(id))],
-    ['Equipo de fotógrafos (cada uno con su cuenta)', v((id, p) => (id === 'empresa' ? `${p.team} fotógrafos` : false))],
   ];
 }
 const cell = x => (x === true ? '<span class="pc-yes" aria-label="Incluido">✓</span>' : x ? x : '<span class="pc-no" aria-label="No incluido">—</span>');
@@ -49,10 +48,8 @@ export function plansCompareHtml(st, { current = '', cta = () => '' } = {}) {
   const rows = planRows(st);
   const head = id => {
     const p = planSpec(id, st);
-    const setup = ['webdomain', 'empresa'].includes(id) ? p.setup || 0 : 0;
     return `<div class="pc-name">${esc(PLAN_LABELS[id])}${id === 'web' ? ' <span class="pill accent pc-rec">Recomendado</span>' : ''}</div>
       <div class="pc-price">${id === 'free' ? '<span>Gratis</span>' : `<span class="pc-m">${money(p.price)}<small>/mes</small></span><span class="pc-q">${p.quarter ? `${money(p.quarter)}<small>/3 meses</small>` : `${money(p.price)}<small>/mes</small>`}</span><span class="pc-y">${p.year ? `${money(p.year)}<small>/año</small>` : `${money(p.price)}<small>/mes</small>`}</span>`}</div>
-      ${setup ? `<div class="muted small">+${money(setup)} una sola vez, en el primer pago (registro del dominio)</div>` : ''}
       <div class="pc-cta">${cta(id)}</div>`;
   };
   const cls = id => `${id === current ? 'pc-cur' : ''} ${id === 'web' ? 'pc-hl' : ''}`;

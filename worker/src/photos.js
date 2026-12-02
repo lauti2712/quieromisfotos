@@ -7,7 +7,7 @@
 import { adminGet, adminGetMany, adminQuery, adminCommit } from './admin.js';
 import { rulesFor, isFree } from './plans.js';
 import { deliveryDays } from '../../js/plans-core.js';
-import { albumLimitFor, fullMsg } from './quota.js';
+import { albumLimitFor, fullMsg, isFull } from './quota.js';
 import { json, httpError } from './http.js';
 
 const ID_RE = /^[A-Za-z0-9_-]{6,40}$/;
@@ -44,7 +44,7 @@ export async function commitPhoto(req, env, s, eid, pid, publicBase) {
   if (!set) throw httpError(409, 'Guardá primero los datos de tu álbum en este evento');
   const dlv = !!s.dlv; // entrega privada (lo marca la sesión de subida según el evento)
   const max = dlv ? rulesFor(user, st || {}).deliveryPhotos : await albumLimitFor(env, s.uid, eid, set, st, user);
-  if (max > 0 && (set.photoCount || 0) >= max) throw httpError(402, dlv ? `Llegaste al tope de ${max.toLocaleString('es-AR')} fotos por entrega de tu plan.` : fullMsg(max, isFree(user)));
+  if (dlv ? max > 0 && (set.photoCount || 0) >= max : isFull(set, max)) throw httpError(402, dlv ? `Llegaste al tope de ${max.toLocaleString('es-AR')} fotos por entrega de tu plan.` : fullMsg(max, isFree(user)));
 
   const subs = (set.subalbums || []).map(x => x.id);
   const subalbumId = subs.includes(b.subalbumId) ? b.subalbumId : '';

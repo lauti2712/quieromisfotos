@@ -261,6 +261,7 @@ test('set: contador, bytes, conteo por hora y vencimiento solo los escribe el Wo
   await assertFails(updateDoc(ref, { expiresAt: new Date(Date.now() + 14 * 86400000) }));
   await assertFails(updateDoc(ref, { photoCount: 7 }));
   await assertFails(updateDoc(ref, { bytesOriginal: 0 }));
+  await assertFails(updateDoc(ref, { extraBytes: 999e9 })); // los packs de GB los suma el Worker al pagarse
   await assertFails(updateDoc(ref, { hourCounts: {} }));
   await assertFails(updateDoc(ref, { bibPhotos: 99 }));
   // crear el set con contador en cero sí; con fotos o vencimiento, no
@@ -322,6 +323,7 @@ test('plan Profesional amplía el portfolio; pedidos de plan solo propios', asyn
   await assertFails(setDoc(doc(user('pepe'), 'planRequests/ana'), { plan: 'web' }));
   await assertFails(setDoc(doc(user('pepe'), 'planRequests/pepe'), { plan: 'gratis-para-siempre' }));
   await assertFails(updateDoc(doc(user('beto'), 'users/beto'), { domainActive: true, siteDomain: 'x.com' }));
+  await assertFails(updateDoc(doc(user('beto'), 'users/beto'), { domainPaid: true })); // el dominio se paga en MP (lo marca el Worker)
   await assertFails(setDoc(doc(user('beto'), 'domains/x.com'), { uid: 'beto' }));
 });
 

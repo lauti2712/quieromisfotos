@@ -1,15 +1,18 @@
 // Dominio propio del plan Premium. Lo registra la plataforma (titular: Quiero Mis Fotos) y lo conecta a la web del fotógrafo.
 //   GET  /domains/check?name=tunombre        (Bearer)            -> disponibilidad de tunombre.com.ar y tunombre.com
-//   POST /domains/request {domain}            (Bearer Premium)    -> guarda el pedido y avisa al superadmin
+//   POST /domains/checkout {domain}           (Bearer Premium)    -> pago único del dominio (opcional) con MP -> { initPoint }
+//   POST /domains/request {domain}            (Bearer Premium con el dominio pago) -> guarda el pedido y avisa al superadmin
 //   POST /admin/domains/activate {uid}        (superadmin)        -> agrega el dominio a Cloudflare, lo apunta al Worker y lo activa
 //   POST /admin/domains/status {uid}          (superadmin)        -> estado de la delegación (NIC.ar → Cloudflare)
 // El registro en NIC.ar lo hace el superadmin a mano (con su clave fiscal), cargando los servidores de nombres que devuelve activate.
-import { adminGet, adminCommit, adminQuery } from './admin.js';
+import { adminGet, adminCommit, adminQuery, adminSet, adminUpdate } from './admin.js';
 import { requireUser, isSuperadmin } from './firebase.js';
 import { rulesFor } from './plans.js';
 import { addAlert } from './alerts.js';
 import { notifyUser } from './push.js';
-import { json, httpError } from './http.js';
+import { json, httpError, apiUrl } from './http.js';
+import { mpFetch, panelUrl } from './mp.js';
+import { planSpec } from '../../js/plans-core.js';
 
 const LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const TLDS = ['com.ar', 'com'];
@@ -48,15 +51,62 @@ export async function checkDomains(req, env) {
   return json({ results });
 }
 
-export async function requestDomain(req, env) {
+// Valida el pedido: Premium, sin dominio activo y con un nombre que no esté registrado.
+async function checkRequest(req, env) {
   const claims = await requireUser(req, env);
   const { domain } = await req.json().catch(() => ({}));
   const d = String(domain || '').trim().toLowerCase();
   if (!validDomain(d)) throw httpError(400, 'Dominio inválido');
-  const user = await adminGet(env, `users/${claims.sub}`);
-  if (!user || !rulesFor(user, (await adminGet(env, 'settings/platform')) || {}).domain) throw httpError(403, 'El dominio propio es de los planes Profesional Premium y Empresas');
+  const [user, st] = await Promise.all([adminGet(env, `users/${claims.sub}`), adminGet(env, 'settings/platform')]);
+  if (!user || !rulesFor(user, st || {}).domain) throw httpError(403, 'El dominio propio es del plan Premium');
   if (user.domainActive) throw httpError(409, 'Ya tenés un dominio activo');
   if ((await available(d)) === false) throw httpError(409, 'Ese dominio ya está registrado. Probá con otro nombre.');
+  return { claims, user, st: st || {}, d };
+}
+
+// El dominio es opcional y se paga aparte, una sola vez (Plataforma: webDomainSetupPrice). El pago queda en
+// extensions/{id} (kind 'domain') y, al aprobarse, extensions.js llama a domainPaid().
+export async function domainCheckout(req, env) {
+  const { claims, user, st, d } = await checkRequest(req, env);
+  if (user.domainPaid) throw httpError(409, 'Tu dominio ya está pago: elegí el nombre y pedilo.');
+  const price = planSpec('webdomain', st).setup || 0;
+  if (!(price > 0)) throw httpError(409, 'Precio del dominio no configurado');
+  if (!env.MP_ACCESS_TOKEN) throw httpError(503, 'Pagos de la plataforma no configurados');
+  const id = crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+  await adminSet(env, `extensions/${id}`, { photographerUid: claims.sub, photographerEmail: claims.email || '', kind: 'domain', domain: d,
+    label: `Dominio ${d}`, price, status: 'pending', createdAt: new Date() }, { mustNotExist: true });
+  const fromStaging = req.headers.get('Origin') === 'https://prueba.quieromisfotos.com.ar';
+  const back = `${fromStaging ? 'https://prueba.quieromisfotos.com.ar/panel.html' : panelUrl(env)}#/web?dom=${id}`;
+  const pref = await mpFetch(env.MP_ACCESS_TOKEN, '/checkout/preferences', {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': id },
+    body: JSON.stringify({
+      items: [{ id, title: `Dominio propio ${d} — Quiero Mis Fotos`, quantity: 1, unit_price: price, currency_id: 'ARS' }],
+      ...(claims.email ? { payer: { email: claims.email } } : {}),
+      external_reference: `ext_${id}`,
+      notification_url: `${apiUrl(env, req)}/mp/webhook?x=${id}`,
+      back_urls: { success: back, failure: back, pending: back },
+      auto_return: 'approved',
+      statement_descriptor: 'QUIEROMISFOTOS',
+    }),
+  });
+  await adminUpdate(env, `extensions/${id}`, { mpPreferenceId: pref.id });
+  return json({ id, initPoint: pref.init_point });
+}
+
+// Pago del dominio aprobado: queda pago y pedido el nombre que eligió (se avisa al superadmin para registrarlo).
+export async function domainPaid(env, uid, d) {
+  const user = await adminGet(env, `users/${uid}`);
+  if (!user) return;
+  await adminCommit(env, [{ update: `users/${uid}`, data: { domainPaid: true, domainPaidAt: new Date(), site: { requestedDomain: d }, domainRequestedAt: new Date() },
+    mask: ['domainPaid', 'domainPaidAt', 'site.requestedDomain', 'domainRequestedAt'] }]);
+  await addAlert(env, { type: 'dominio', ref: uid, text: `${user.displayName || 'Un fotógrafo'} pagó y pidió el dominio ${d}${tldOf(d) === 'com' ? ' (.com: cobrarle la diferencia)' : ''}. Registralo en ${tldOf(d) === 'com' ? 'Cloudflare' : 'NIC.ar'} y tocá «Activar dominio» en Fotógrafos.` }).catch(() => {});
+}
+
+// Cambiar el nombre pedido (o pedirlo, si el dominio se pagó con la suscripción vieja de Premium o el superadmin lo marcó pago).
+export async function requestDomain(req, env) {
+  const { claims, user, d } = await checkRequest(req, env);
+  if (!user.domainPaid) throw httpError(402, 'El dominio propio se paga aparte, una sola vez.');
   await adminCommit(env, [{ update: `users/${claims.sub}`, data: { site: { requestedDomain: d }, domainRequestedAt: new Date() }, mask: ['site.requestedDomain', 'domainRequestedAt'] }]);
   await addAlert(env, { type: 'dominio', ref: claims.sub, text: `${user.displayName || 'Un fotógrafo'} pidió el dominio ${d}${tldOf(d) === 'com' ? ' (.com: cobrarle la diferencia)' : ''}. Registralo en ${tldOf(d) === 'com' ? 'Cloudflare' : 'NIC.ar'} y tocá "Activar dominio" en Fotógrafos.` });
   return json({ ok: true, domain: d });

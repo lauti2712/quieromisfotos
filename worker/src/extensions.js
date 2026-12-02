@@ -6,6 +6,8 @@ import { requireUser } from './firebase.js';
 import { mpFetch, panelUrl } from './mp.js';
 import { setAvailableUntil } from './order-core.js';
 import { isFree } from './plans.js';
+import { GB } from '../../js/plans-core.js';
+import { domainPaid } from './domains.js';
 import { json, httpError, apiUrl } from './http.js';
 
 const ID_RE = /^[A-Za-z0-9_-]{6,40}$/;
@@ -22,16 +24,16 @@ export async function extensionCheckout(req, env) {
   if (!ev || !set) throw httpError(404, 'No tenés fotos en este evento');
   if (set.originalsDeleted) throw httpError(409, 'Los originales de este álbum ya se eliminaron');
   if (kind === 'time' && !setAvailableUntil(set)) throw httpError(409, 'El plazo arranca cuando subís la primera foto');
-  if (kind === 'space' && isFree(await adminGet(env, `users/${uid}`))) throw httpError(403, 'En el plan Gratis el álbum tiene un tope fijo. Pasate a un plan pago para subir más fotos.');
+  if (kind === 'space' && isFree(await adminGet(env, `users/${uid}`))) throw httpError(403, 'En el plan Gratis el espacio es fijo. Pasate a Pro para tener más.');
   const plan = (settings?.[kind === 'space' ? 'storagePlans' : 'extensionPlans'] || []).find(p => p.id === planId);
-  // Packs de fotos extra para el álbum, o días extra de venta.
-  if (!plan || !(plan.price > 0) || !(kind === 'space' ? plan.photos > 0 : plan.days > 0)) throw httpError(400, 'Plan inválido');
+  // Packs de espacio extra (GB; los viejos, en fotos) mientras exista el álbum, o días extra de venta.
+  if (!plan || !(plan.price > 0) || !(kind === 'space' ? plan.gb > 0 || plan.photos > 0 : plan.days > 0)) throw httpError(400, 'Plan inválido');
   if (!env.MP_ACCESS_TOKEN) throw httpError(503, 'Pagos de la plataforma no configurados');
 
   const id = newId();
   await adminSet(env, `extensions/${id}`, {
     photographerUid: uid, photographerEmail: claims.email || '', eventId, eventName: ev.name || '',
-    kind, planId: plan.id, label: plan.label || '', ...(kind === 'space' ? { photos: plan.photos } : { days: plan.days }),
+    kind, planId: plan.id, label: plan.label || '', ...(kind === 'space' ? (plan.gb > 0 ? { gb: plan.gb } : { photos: plan.photos }) : { days: plan.days }),
     price: plan.price, status: 'pending', createdAt: new Date(),
   }, { mustNotExist: true });
 
@@ -41,7 +43,7 @@ export async function extensionCheckout(req, env) {
     method: 'POST',
     headers: { 'X-Idempotency-Key': id },
     body: JSON.stringify({
-      items: [{ id, title: `${kind === 'space' ? `+${plan.photos} fotos` : `Extensión ${plan.label || `+${plan.days} días`}`} — ${ev.name || 'evento'}`.slice(0, 250), quantity: 1, unit_price: plan.price, currency_id: 'ARS' }],
+      items: [{ id, title: `${kind === 'space' ? (plan.gb > 0 ? `+${plan.gb} GB de espacio` : `+${plan.photos} fotos`) : `Extensión ${plan.label || `+${plan.days} días`}`} — ${ev.name || 'evento'}`.slice(0, 250), quantity: 1, unit_price: plan.price, currency_id: 'ARS' }],
       ...(claims.email ? { payer: { email: claims.email } } : {}),
       external_reference: `ext_${id}`,
       notification_url: `${apiUrl(env, req)}/mp/webhook?x=${id}`,
@@ -66,9 +68,14 @@ async function applyExtensionPayment(env, id, ext, payment) {
   if (Number(payment.transaction_amount) + 1 < ext.price) throw httpError(400, 'El monto pagado no coincide');
   const won = await adminUpdate(env, `extensions/${id}`, { ...upd, status: 'approved', paidAt: new Date() }, { ifUpdateTime: ext._updateTime });
   if (!won) return (await adminGet(env, `extensions/${id}`)) || ext;
+  // Dominio propio (pago único del plan Premium).
+  if (ext.kind === 'domain') {
+    await domainPaid(env, ext.photographerUid, ext.domain);
+    return { ...ext, ...upd, status: 'approved' };
+  }
   const setPath = `events/${ext.eventId}/sets/${ext.photographerUid}`;
   if (ext.kind === 'space') {
-    await adminIncrement(env, setPath, { extraPhotos: Math.round(ext.photos || 0) });
+    await adminIncrement(env, setPath, ext.gb > 0 ? { extraBytes: Math.round(ext.gb * GB) } : { extraPhotos: Math.round(ext.photos || 0) });
     return { ...ext, ...upd, status: 'approved' };
   }
   const set = await adminGet(env, setPath);

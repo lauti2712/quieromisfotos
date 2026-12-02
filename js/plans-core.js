@@ -1,9 +1,21 @@
-// Planes de Quiero Mis Fotos: Gratis, Profesional Lite, Profesional, Profesional Premium y Empresas (equipo de fotógrafos).
+// Planes de Quiero Mis Fotos (desde dic-2026): Gratis, Pro (id 'web') y Premium (id 'webdomain'). Lite y Empresas quedan
+// solo por compatibilidad (no se ofrecen; los suscriptores de Lite pasaron a Pro).
 // Módulo puro: lo usan el sitio, el panel y el Worker. Los valores se editan en Plataforma; acá están los de por defecto.
-//   price: abono mensual · first: primer mes (Premium: incluye el dominio) · year: abono anual
+//   price: abono mensual · setup: dominio propio (opcional en Premium, pago único aparte) · year: abono anual
+//   storageGB: espacio para los originales entre todos los álbumes
 //   fee: comisión % · portfolio: fotos · albumPhotos: tope de fotos por álbum · days: días de venta · stats: nivel de estadísticas (1-4)
 //   web: web propia · domain: dominio propio · team: colaboradores incluidos (pueden subir a los álbumes de la cuenta)
 export const PAID_PLANS = ['lite', 'web', 'webdomain', 'empresa'];
+// Planes que se ofrecen hoy (los demás siguen andando para quien los tenga, pero no se pueden contratar).
+export const OFFERED_PLANS = ['free', 'web', 'webdomain'];
+export const PLAN_NAMES = { free: 'Gratis', lite: 'Lite', web: 'Pro', webdomain: 'Premium', empresa: 'Empresas' };
+export const GB = 1024 ** 3;
+// Packs y bonos viejos se daban en fotos: se pasan a espacio con este peso por foto (el promedio real es ~5,7 MB).
+export const LEGACY_PHOTO_BYTES = 6 * 1024 ** 2;
+// "1,5 GB" / "10 GB".
+export const fmtGB = bytes => `${(Math.round((bytes / GB) * 10) / 10).toLocaleString('es-AR')} GB`;
+// Fotos aproximadas que entran en tantos GB (a ~6 MB por foto, redondeado a la centena).
+export const photosInGB = gb => Math.max(100, Math.round((gb * 1024) / 6 / 100) * 100);
 // Períodos de pago de la suscripción: meses que cubre cada cobro y campo de precio en planSpec.
 export const PERIODS = { month: { months: 1, key: 'price', label: 'Mensual' }, quarter: { months: 3, key: 'quarter', label: 'Trimestral' }, year: { months: 12, key: 'year', label: 'Anual' } };
 
@@ -28,25 +40,25 @@ export function planSpec(planId, st, now = Date.now()) {
   return promo && promo.fee < p.fee ? { ...p, baseFee: p.fee, fee: promo.fee, promoUntil: promo.until } : { ...p, baseFee: p.fee };
 }
 
-// Cupo de fotos de la cuenta (todas las fotos con original guardado, entre todos los álbumes) y álbumes activos a la vez
-// (0 = sin tope). Se editan en Plataforma: {prefijo}TotalPhotos y {prefijo}Albums.
+// Espacio de la cuenta (originales de todos los álbumes, en GB) y álbumes activos a la vez (0 = sin tope).
+// Se editan en Plataforma: {prefijo}StorageGB y {prefijo}Albums.
 const PLAN_PREFIX = { free: 'free', lite: 'lite', web: 'web', webdomain: 'webDomain', empresa: 'empresa' };
-const TOTAL_PHOTOS = { free: 300, lite: 1500, web: 4000, webdomain: 9000, empresa: 25000 };
+const STORAGE_GB = { free: 3, lite: 10, web: 10, webdomain: 30, empresa: 30 };
 // Entregas privadas (álbumes para entregar trabajos ya cobrados, sin venta): [activas a la vez, fotos por entrega, meses].
 // Se editan en Plataforma: {prefijo}Deliveries, {prefijo}DeliveryPhotos, {prefijo}DeliveryMonths. 0 entregas = el plan no las tiene.
 const DELIVERY = { free: [0, 0, 0], lite: [2, 1000, 3], web: [5, 2500, 6], webdomain: [10, 4000, 12], empresa: [20, 5000, 12] };
 function basePlanSpec(planId, st) {
   st = st || {};
   const id = PLAN_PREFIX[planId] ? planId : 'free', px = PLAN_PREFIX[id];
-  const lim = { totalPhotos: Number(st[`${px}TotalPhotos`] ?? TOTAL_PHOTOS[id]) || 0, albums: Number(st[`${px}Albums`] ?? (id === 'free' ? 1 : 0)) || 0,
+  const lim = { storageGB: Math.max(0, Number(st[`${px}StorageGB`] ?? STORAGE_GB[id]) || 0), albums: Number(st[`${px}Albums`] ?? (id === 'free' ? 1 : 0)) || 0,
     // Abono trimestral (3 meses juntos): 0 = no se ofrece.
     quarter: id === 'free' ? 0 : Number(st[`${px}QuarterPrice`]) || 0,
     deliveries: Math.max(0, Number(st[`${px}Deliveries`] ?? DELIVERY[id][0]) || 0),
     deliveryPhotos: Math.max(0, Number(st[`${px}DeliveryPhotos`] ?? DELIVERY[id][1]) || 0),
     deliveryMonths: Math.max(0, Number(st[`${px}DeliveryMonths`] ?? DELIVERY[id][2]) || 0) };
   const raw = planSpecRaw(planId, st);
-  // Planes con dominio: adicional que se cobra una sola vez en el primer pago (sea mensual, trimestral o anual).
-  // {prefijo}SetupPrice; si no está, sale del viejo "primer mes" (first − mensual). first = mensual + adicional.
+  // Dominio propio: pago único aparte (opcional, solo en Premium). {prefijo}SetupPrice; si no está, sale del viejo
+  // "primer mes" (first − mensual).
   if (raw.first != null) {
     const setup = Math.max(0, Number(st[`${px}SetupPrice`] ?? (raw.first - raw.price)) || 0);
     Object.assign(raw, { setup, first: raw.price + setup });
@@ -58,16 +70,16 @@ function planSpecRaw(planId, st) {
   switch (planId) {
     case 'lite': return { price: st.litePrice ?? 4900, year: st.liteYearPrice ?? 49000, fee: st.liteFeePercent ?? 5, portfolio: st.litePortfolioLimit ?? 30,
       albumPhotos: st.liteAlbumPhotos ?? 800, days: st.liteRetentionDays ?? base, featured: !!(st.liteFeatured ?? false), stats: 2, profileCustom: true };
-    case 'web': return { price: st.webPrice ?? 9900, year: st.webYearPrice ?? 99000, fee: st.webFeePercent ?? 4, portfolio: st.webPortfolioLimit ?? 60,
-      albumPhotos: st.webAlbumPhotos ?? 1500, days: st.webRetentionDays ?? 21, featured: !!(st.webFeatured ?? false), stats: 3, profileCustom: true, shortLinks: true, web: true };
-    case 'webdomain': return { price: st.webDomainPrice ?? 12900, first: st.webDomainFirstPrice ?? 21900, year: st.webDomainYearPrice ?? 129000,
-      fee: st.webDomainFeePercent ?? 3, portfolio: st.webDomainPortfolioLimit ?? 100, albumPhotos: st.webDomainAlbumPhotos ?? 3000, days: st.webDomainRetentionDays ?? 30,
+    case 'web': return { price: st.webPrice ?? 6900, year: st.webYearPrice ?? 0, fee: st.webFeePercent ?? 4, portfolio: st.webPortfolioLimit ?? 30,
+      albumPhotos: st.webAlbumPhotos ?? 1500, days: st.webRetentionDays ?? 7, featured: !!(st.webFeatured ?? false), stats: 3, profileCustom: true, shortLinks: true, web: true };
+    case 'webdomain': return { price: st.webDomainPrice ?? 15900, first: st.webDomainFirstPrice ?? 24900, year: st.webDomainYearPrice ?? 0,
+      fee: st.webDomainFeePercent ?? 3, portfolio: st.webDomainPortfolioLimit ?? 50, albumPhotos: st.webDomainAlbumPhotos ?? 3000, days: st.webDomainRetentionDays ?? 7,
       featured: !!(st.webDomainFeatured ?? true), stats: 4, profileCustom: true, shortLinks: true, web: true, domain: true, priority: true };
     case 'empresa': return { price: st.empresaPrice ?? 24900, first: st.empresaFirstPrice ?? 33900, year: st.empresaYearPrice ?? 249000,
       fee: st.empresaFeePercent ?? 3, portfolio: st.empresaPortfolioLimit ?? 100, albumPhotos: st.empresaAlbumPhotos ?? 5000, days: st.empresaRetentionDays ?? 30,
       featured: !!(st.empresaFeatured ?? true), stats: 4, profileCustom: true, shortLinks: true, web: true, domain: true, priority: true,
       team: st.empresaSeats ?? 5, seatPrice: st.empresaSeatPrice ?? 3000 };
-    default: return { price: 0, fee: st.freeFeePercent ?? 7, portfolio: st.freePortfolioLimit ?? 12, albumPhotos: st.freeAlbumPhotos ?? 300,
+    default: return { price: 0, fee: st.freeFeePercent ?? 6, portfolio: st.freePortfolioLimit ?? 12, albumPhotos: st.freeAlbumPhotos ?? 300,
       days: st.freeRetentionDays ?? base, featured: false, stats: 1 };
   }
 }
@@ -79,11 +91,12 @@ export function albumBonusOf(user, now = Date.now()) {
   const until = b?.until?.toMillis?.() ?? b?.until?.getTime?.() ?? 0;
   return b && b.count > 0 && until > now ? { count: b.count, until } : null;
 }
-// Fotos de prueba: más fotos por álbum, por un tiempo (users.photoBonus = { photos, until }, solo superadmin).
+// Espacio de prueba: más GB por un tiempo (users.photoBonus = { gb, until }, solo superadmin; los viejos traen { photos }).
 export function photoBonusOf(user, now = Date.now()) {
   const b = user?.photoBonus;
   const until = b?.until?.toMillis?.() ?? b?.until?.getTime?.() ?? 0;
-  return b && b.photos > 0 && until > now ? { photos: b.photos, until } : null;
+  const bytes = (Number(b?.gb) || 0) * GB + (Number(b?.photos) || 0) * LEGACY_PHOTO_BYTES;
+  return b && bytes > 0 && until > now ? { bytes, gb: Math.round((bytes / GB) * 10) / 10, until } : null;
 }
 export function activeAlbumLimit(user, st, now = Date.now()) {
   const n = planSpec(planOf(user, now), st, now).albums;
@@ -99,22 +112,22 @@ export function rulesFor(user, st = {}) {
   return { plan, ...planSpec(plan, st) };
 }
 
-// Cupo de fotos de la cuenta: cuentan las fotos de todos sus álbumes mientras exista el original (al borrarse, se libera).
-// Los packs de fotos extra (sets.extraPhotos, no en Gratis) suman mientras exista el álbum donde se compraron.
-// sets: los sets de la cuenta (cualquier orden; los nulos se ignoran). max 0 = sin tope.
-export function photoQuota(user, st, sets) {
+// Espacio de la cuenta (bytes): cuentan los originales de todos sus álbumes mientras existan (al borrarse, se libera).
+// Los packs de espacio extra (sets.extraBytes; los viejos, sets.extraPhotos) suman mientras exista el álbum donde se
+// compraron (no en Gratis). sets: los sets de la cuenta (cualquier orden; los nulos se ignoran). max 0 = sin tope.
+export function storageQuota(user, st, sets) {
   const r = rulesFor(user, st);
   const live = (sets || []).filter(s => s && !s.originalsDeleted);
-  const used = live.reduce((a, s) => a + (s.photoCount || 0), 0);
-  if (!(r.totalPhotos > 0)) return { max: 0, used };
-  const extra = r.plan === 'free' ? 0 : live.reduce((a, s) => a + (s.extraPhotos || 0), 0);
-  return { max: r.totalPhotos + extra + (photoBonusOf(user)?.photos || 0), used };
+  const used = live.reduce((a, s) => a + Math.max(0, s.bytesOriginal || 0), 0);
+  if (!(r.storageGB > 0)) return { max: 0, used };
+  const extra = r.plan === 'free' ? 0 : live.reduce((a, s) => a + (s.extraBytes || 0) + (s.extraPhotos || 0) * LEGACY_PHOTO_BYTES, 0);
+  return { max: r.storageGB * GB + extra + (photoBonusOf(user)?.bytes || 0), used };
 }
-// Cuántas fotos puede tener este álbum (0 = sin tope): las que ya tiene + lo que queda libre del cupo de la cuenta.
+// Hasta cuántos bytes de originales puede tener este álbum (0 = sin tope): los que ya tiene + lo que queda libre en la cuenta.
 // others: los demás sets de la cuenta (sin este).
-export function albumPhotoLimit(set, st, user, others = []) {
-  const q = photoQuota(user, st, [set, ...others]);
-  return q.max ? (set?.photoCount || 0) + Math.max(0, q.max - q.used) : 0;
+export function albumBytesLimit(set, st, user, others = []) {
+  const q = storageQuota(user, st, [set, ...others]);
+  return q.max ? Math.max(0, set?.bytesOriginal || 0) + Math.max(0, q.max - q.used) : 0;
 }
 
 // Colaboradores que puede tener la cuenta (0 si su plan no es Empresas).
@@ -134,24 +147,25 @@ export const transferPlanOk = (user, st) => (st?.transfer?.plans || []).includes
 export function planFeatures(id, st) {
   const p = planSpec(id, st);
   const pct = n => String(n).replace('.', ',');
+  const money = n => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR').replace(/,/g, '.');
   const fee = p.promoUntil
     ? `Comisión ${pct(p.fee)}% por venta hasta el ${p.promoUntil.slice(8, 10)}/${p.promoUntil.slice(5, 7)} (después ${pct(p.baseFee)}%) + la de Mercado Pago`
     : `Comisión ${pct(p.fee)}% por venta + la de Mercado Pago`;
-  const gb = p.totalPhotos > 0 ? `${p.totalPhotos.toLocaleString('es-AR')} fotos en total` : 'Fotos sin tope';
+  const space = p.storageGB > 0 ? `${p.storageGB} GB para tus fotos (unas ${photosInGB(p.storageGB).toLocaleString('es-AR')})${id === 'free' ? '' : ', ampliable'}` : 'Espacio sin tope';
   const albums = p.albums > 0 ? `${p.albums} álbum${p.albums === 1 ? '' : 'es'} activo${p.albums === 1 ? '' : 's'} a la vez` : 'Álbumes ilimitados';
   const days = `Cada álbum se vende ${p.days} días`;
   // Cobro por transferencia: solo en los planes elegidos en Plataforma.
   const tr = (st?.transfer?.plans || []).includes(id) ? [TRANSFER_FEATURE] : [];
   if (p.deliveries > 0 && st?.deliveriesEnabled) tr.unshift(`Entregas privadas a tus clientes: ${p.deliveries} a la vez, sin marca de agua (${p.deliveryMonths} meses)`);
-  if (id === 'free') return ['Vendé tus fotos en eventos', albums, `Hasta ${gb}`, days, `Portfolio de ${p.portfolio} fotos`, 'Estadísticas básicas', fee];
-  if (id === 'lite') return [albums, `${gb} (ampliable)`, days, `Portfolio de ${p.portfolio} fotos`, 'Estadísticas por evento', 'Foto de portada en tu perfil',
-    ...(p.featured ? ['Destacado en el directorio'] : []), ...tr, fee];
-  if (id === 'web') return ['Todo lo de Lite', `${gb} (ampliable)`, days, `Portfolio de ${p.portfolio} fotos`, 'Tu web: tunombre.quieromisfotos.com.ar',
-    'Fotos de tu web sin marca de agua', 'Links cortos para tus eventos', 'Estadísticas completas', ...(p.featured ? ['Destacado en el directorio'] : []), ...tr, fee];
+  const featured = p.featured ? ['Destacado en el directorio'] : [];
+  if (id === 'free') return ['Vendé tus fotos en eventos', albums, space, days, `Portfolio de ${p.portfolio} fotos`, 'Estadísticas básicas', fee];
+  if (id === 'lite') return [albums, space, days, `Portfolio de ${p.portfolio} fotos`, 'Estadísticas por evento', 'Foto de portada en tu perfil', ...featured, ...tr, fee];
+  if (id === 'web') return [space, albums, days, 'Tu web: tunombre.quieromisfotos.com.ar', 'Fotos de tu web sin marca de agua', 'Links cortos para tus eventos',
+    `Portfolio de ${p.portfolio} fotos`, 'Foto de portada en tu perfil', 'Estadísticas completas', ...featured, ...tr, fee];
   if (id === 'empresa') return ['Todo lo de Premium', `Equipo de ${p.team} fotógrafos (cada uno con su cuenta)`, 'Suben a tus álbumes; vos cobrás todo', 'Ventas por fotógrafo para liquidarles',
-    `${gb} (ampliable)`, days, `Lugar extra: ${'$'}${Number(p.seatPrice).toLocaleString('es-AR')}/mes`, ...tr, fee];
-  return ['Todo lo de Profesional', 'Tu dominio .com.ar incluido (lo registramos y conectamos nosotros)', `${gb} (ampliable)`, days, `Portfolio de ${p.portfolio} fotos`,
-    ...(p.featured ? ['Destacado en el directorio'] : []), 'Estadísticas avanzadas', 'Atención prioritaria', ...tr, fee];
+    space, days, `Lugar extra: ${money(p.seatPrice)}/mes`, ...tr, fee];
+  return ['Todo lo de Pro', space, days, `Dominio propio .com.ar opcional: ${money(p.setup)} por única vez (lo registramos y conectamos nosotros)`,
+    `Portfolio de ${p.portfolio} fotos`, ...featured, 'Estadísticas avanzadas', 'Atención prioritaria', ...tr, fee];
 }
 
 // Comisión de Mercado Pago del fotógrafo (%), según el plazo de acreditación que eligió (users.mpReleasePlan).

@@ -33,7 +33,7 @@ const FEATURES = [
   { ic: '👥', t: 'Seguidores', d: 'La gente puede seguirte y activar el aviso de un evento: cuando subís las fotos, les llega la notificación.' },
   { ic: '📅', t: 'Eventos futuros', d: 'Cargá el evento antes de que pase: aparece en el calendario y la gente ya puede pedir el aviso.' },
   { ic: '🖼️', t: 'Perfil y portfolio', d: 'Tu perfil con tu trabajo, tu equipo y un botón de WhatsApp para pedirte presupuesto.' },
-  { ic: '🌐', t: 'Tu propia web', d: 'Con el plan Profesional: tunombre.quieromisfotos.com.ar o tu dominio, con tus fotos sin marca.' },
+  { ic: '🌐', t: 'Tu propia web', d: 'Con el plan Pro: tunombre.quieromisfotos.com.ar (o tu dominio, con Premium), con tus fotos sin marca.' },
 ];
 
 export async function renderPhotographerLanding(app) {
@@ -45,17 +45,12 @@ export async function renderPhotographerLanding(app) {
   const sp = id => planSpec(id, st);
   const promo = promoOf(st);
   const promoDate = promo ? new Date(`${promo.until}T12:00:00-03:00`).toLocaleDateString('es-AR', { day: 'numeric', month: 'long' }) : '';
-  const PLAN_NAMES = { lite: 'Profesional Lite', web: 'Profesional', webdomain: 'Profesional Premium', empresa: 'Empresas' };
+  const PLAN_NAMES = { lite: 'Lite', web: 'Pro', webdomain: 'Premium', empresa: 'Empresas' };
   const trPlans = (st.transfer?.plans || []).filter(id => PLAN_NAMES[id]).map(id => PLAN_NAMES[id]);
   const plans = [
     { id: 'free', name: 'Gratis', price: 0, cta: 'Empezar gratis', items: planFeatures('free', st) },
-    { id: 'lite', name: 'Profesional Lite', price: sp('lite').price, year: sp('lite').year, cta: 'Quiero este plan', items: planFeatures('lite', st) },
-    { id: 'web', name: 'Profesional', price: sp('web').price, year: sp('web').year, hot: true, cta: 'Quiero este plan', items: planFeatures('web', st) },
-    { id: 'webdomain', name: 'Profesional Premium', price: sp('webdomain').price, year: sp('webdomain').year, cta: 'Quiero este plan',
-      first: sp('webdomain').first > sp('webdomain').price ? sp('webdomain').first : 0, items: planFeatures('webdomain', st) },
-    // Empresas: tarjeta ancha abajo (productoras o fotógrafos con equipo).
-    { id: 'empresa', name: 'Empresas · para equipos de fotógrafos', price: sp('empresa').price, year: sp('empresa').year, cta: 'Quiero este plan', wide: true,
-      first: sp('empresa').first > sp('empresa').price ? sp('empresa').first : 0, items: planFeatures('empresa', st) },
+    { id: 'web', name: 'Pro', price: sp('web').price, year: sp('web').year, hot: true, cta: 'Quiero este plan', items: planFeatures('web', st) },
+    { id: 'webdomain', name: 'Premium', price: sp('webdomain').price, year: sp('webdomain').year, cta: 'Quiero este plan', items: planFeatures('webdomain', st) },
   ];
   app.innerHTML = `
   <div class="lp">

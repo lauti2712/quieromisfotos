@@ -1,8 +1,8 @@
 // Lecturas compartidas (taxonomía de etiquetas, settings).
 import { db, doc, getDoc } from './fb.js';
-import { planOf as corePlanOf, planSpec as corePlanSpec, rulesFor, albumPhotoLimit, DEFAULT_MP_FEE_PLANS, mpPlanFor, mpWithIva } from './plans-core.js';
+import { planOf as corePlanOf, planSpec as corePlanSpec, rulesFor, albumBytesLimit, DEFAULT_MP_FEE_PLANS, mpPlanFor, mpWithIva } from './plans-core.js';
 export { teamSeats } from './plans-core.js';
-export { albumPhotoLimit };
+export { albumBytesLimit };
 export { rulesFor };
 
 // Las condiciones de cada plan (precios, comisiones, topes) están en js/plans-core.js con sus valores por defecto.
@@ -32,12 +32,12 @@ export const GEAR_PLURAL = { 'Cámara': 'Cámaras', 'Lente': 'Lentes', 'Drone': 
 export const SERVICES = ['Deportes', 'Eventos sociales', 'Retratos / books', 'Institucional', 'Producto', 'Video'];
 
 // Planes pagos. `proUntil` es la fecha hasta la que está pago el plan (cualquiera de los pagos).
-// Planes: Gratis · Profesional Lite · Profesional (id 'web') · Profesional Premium (id 'webdomain') · Empresas (id 'empresa'). Condiciones: js/plans-core.js.
+// Planes: Gratis · Pro (id 'web') · Premium (id 'webdomain'). Lite y Empresas ya no se ofrecen. Condiciones: js/plans-core.js.
 export const PLANS = {
   free: { label: 'Gratis' },
-  lite: { label: 'Profesional Lite', priceKey: 'litePrice' },
-  web: { label: 'Profesional', priceKey: 'webPrice', web: true },
-  webdomain: { label: 'Profesional Premium', priceKey: 'webDomainPrice', web: true, domain: true },
+  lite: { label: 'Lite', priceKey: 'litePrice' },
+  web: { label: 'Pro', priceKey: 'webPrice', web: true },
+  webdomain: { label: 'Premium', priceKey: 'webDomainPrice', web: true, domain: true },
   empresa: { label: 'Empresas', priceKey: 'empresaPrice', web: true, domain: true, team: true },
 };
 
