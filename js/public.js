@@ -22,6 +22,8 @@ import { renderCalendar } from './calendar.js';
 import { renderPhotographerLanding } from './landing.js';
 import { myFollows, toggleFollow } from './follows.js';
 import { trackEventView, trackProfileView } from './stats.js';
+import { auth } from './fb.js';
+import { prvSlug } from './private-album.js';
 
 const updateCartBadge = () => {
   const n = cart.count();
@@ -203,6 +205,9 @@ function eventCard(ev, tax) {
 async function renderEvent(id) {
   app.innerHTML = '<div class="spinner"></div>';
   let ev;
+  // Álbum privado al que ya se entró en este dispositivo: el permiso es de la cuenta (o invitado), que tarda en cargar.
+  const slug = prvSlug(id);
+  if (slug) await auth.authStateReady().catch(() => {});
   try {
     const snap = await getDoc(doc(db, 'events', id));
     if (!snap.exists()) throw new Error('not-found');
@@ -210,6 +215,8 @@ async function renderEvent(id) {
   } catch (e) {
     // Sin permiso = borrador o inexistente. Otro error (conexión) lo muestra route() con "Reintentar".
     if (e.message !== 'not-found' && e.code !== 'permission-denied') throw e;
+    // Privado: venció el permiso o cambió la cuenta → se vuelve a entrar con el link (pide la clave si hace falta).
+    if (slug && e.code === 'permission-denied') { location.replace(`#/a/${encodeURIComponent(slug)}`); return; }
     app.innerHTML = `<div class="empty"><h2>Evento no encontrado</h2><p>Puede que todavía no esté publicado.</p><a class="btn" href="#/">Volver al inicio</a></div>`;
     return;
   }
@@ -221,13 +228,15 @@ async function renderEvent(id) {
   const tags = tagPills(ev.tagIds, tax);
   document.title = `${ev.name} · Quiero Mis Fotos`;
   if (!ev.demo) trackEventView(ev.id);
+  const priv = ev.status === 'private';
+  if (priv && !document.querySelector('meta[name=robots][data-dlv]')) document.head.insertAdjacentHTML('beforeend', '<meta name="robots" content="noindex, nofollow" data-dlv>');
 
   app.innerHTML = `
-    <a href="#/" class="muted small" style="text-decoration:none">← Todos los eventos</a>
+    ${priv ? '<span class="muted small">🔒 Álbum privado: solo entra quien tiene el link y la clave</span>' : '<a href="#/" class="muted small" style="text-decoration:none">← Todos los eventos</a>'}
     <div class="event-hero" style="margin-top:10px">
       <div class="cover">
         ${ev.coverUrl || ev.autoCoverUrl ? `<img src="${esc(ev.coverUrl || ev.autoCoverUrl)}" alt="">` : ''}
-        <div class="hero-actions">
+        <div class="hero-actions ${priv ? 'hidden' : ''}">
           <button class="btn sm hero-btn" id="ev-follow">🔔 Avisarme</button>
           <button class="btn sm hero-btn" id="ev-share">🔗 Compartir</button>
         </div>

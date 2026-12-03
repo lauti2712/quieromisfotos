@@ -4,10 +4,10 @@
 import { $, $$, esc, toast, errMsg, fmtDate } from './util.js';
 import { API_BASE } from './api.js';
 
-const tokKey = slug => `qmf-dlv:${slug}`;
-const getTok = slug => { try { const v = JSON.parse(localStorage.getItem(tokKey(slug)) || 'null'); return v && v.exp * 1000 > Date.now() ? v.token : ''; } catch { return ''; } };
-const setTok = (slug, token, exp) => { try { localStorage.setItem(tokKey(slug), JSON.stringify({ token, exp })); } catch { /* sin almacenamiento: dura esta visita */ } mem[slug] = token; };
-const dropTok = slug => { try { localStorage.removeItem(tokKey(slug)); } catch { /* nada */ } delete mem[slug]; };
+import { getTok, saveTok, dropTok as dropSaved, rememberPrv } from './private-album.js';
+
+const setTok = (slug, token, exp) => { saveTok(slug, token, exp); mem[slug] = token; };
+const dropTok = slug => { dropSaved(slug); delete mem[slug]; };
 const mem = {};
 
 async function api(path, { method = 'GET', token = '', body } = {}) {
@@ -34,16 +34,31 @@ export async function renderDelivery(app, slug, query) {
     history.replaceState(null, '', `${location.pathname}${location.search}#/a/${slug}`);
   }
   app.innerHTML = '<div class="spinner"></div>';
-  const token = mem[slug] || getTok(slug);
-  if (token) {
-    try { return await drawAlbum(app, slug, token); }
-    catch (e) { if (e.status === 401) dropTok(slug); else return drawMsg(app, e.message); }
-  }
   let info;
   try { info = await api(`/a/${encodeURIComponent(slug)}`); }
   catch (e) { return drawMsg(app, e.message); }
   if (info.state !== 'ok') return drawMsg(app, info.message, info.album);
-  drawLogin(app, slug, info.album);
+  const open = info.kind === 'sale' ? enterSale : drawAlbum;
+  const token = mem[slug] || getTok(slug);
+  if (token) {
+    try { return await open(app, slug, token); }
+    catch (e) { if (e.status === 401) dropTok(slug); else return drawMsg(app, e.message); }
+  }
+  drawLogin(app, slug, info.album, open);
+}
+
+// Álbum privado con venta: con la clave, el Worker le da permiso a este dispositivo (cuenta o invitado) y se abre la
+// galería de siempre, con carrito.
+async function enterSale(app, slug, token) {
+  const { buyerSession } = await import('./account.js');
+  const user = await buyerSession();
+  const res = await fetch(`${API_BASE}/a/${encodeURIComponent(slug)}/enter`, {
+    method: 'POST', headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'X-Delivery-Token': token },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'No se pudo abrir el álbum. Probá de nuevo.'), { status: res.status });
+  rememberPrv(data.eventId, slug);
+  location.replace(`${location.pathname}${location.search}#/evento/${data.eventId}`);
 }
 
 function drawMsg(app, msg, album = null) {
@@ -52,7 +67,7 @@ function drawMsg(app, msg, album = null) {
     <p style="margin:0">${esc(msg || 'No encontramos este álbum.')}</p></div>`;
 }
 
-function drawLogin(app, slug, album) {
+function drawLogin(app, slug, album, open = drawAlbum) {
   const ph = album?.photographer || {};
   app.innerHTML = `<form class="dv-gate card stack" id="dv-login">
     ${ph.avatarUrl ? `<img src="${esc(ph.avatarUrl)}" alt="" class="dv-avatar">` : ''}
@@ -69,7 +84,7 @@ function drawLogin(app, slug, album) {
     try {
       const r = await api(`/a/${encodeURIComponent(slug)}/login`, { method: 'POST', body: { password: $('#dv-pass').value } });
       setTok(slug, r.token, r.exp);
-      await drawAlbum(app, slug, r.token);
+      await open(app, slug, r.token);
     } catch (err) { b.disabled = false; b.textContent = 'Ver las fotos'; toast(errMsg(err), 'error'); $('#dv-pass').select(); }
   };
 }

@@ -36,13 +36,14 @@ export async function commitPhoto(req, env, s, eid, pid, publicBase) {
   const [orig, prev, thumb] = await Promise.all([env.PRIVATE.head(base), env.PUBLIC.head(pKey), env.PUBLIC.head(tKey)]);
   if (!orig || !prev || !thumb) throw httpError(409, 'La foto no terminó de subir. Se reintenta sola.');
 
-  const [set, st, user, existing] = await adminGetMany(env, [`events/${eid}/sets/${s.uid}`, 'settings/platform', `users/${s.uid}`, `photos/${pid}`]);
+  const [set, st, user, existing, evDoc] = await adminGetMany(env, [`events/${eid}/sets/${s.uid}`, 'settings/platform', `users/${s.uid}`, `photos/${pid}`, `events/${eid}`]);
   if (existing) {
     if (existing.photographerUid !== s.uid) throw httpError(409, 'Id de foto en uso');
     return json({ ok: true, already: true, expiresAt: set?.expiresAt?.getTime?.() || null });
   }
   if (!set) throw httpError(409, 'Guardá primero los datos de tu álbum en este evento');
   const dlv = !!s.dlv; // entrega privada (lo marca la sesión de subida según el evento)
+  const prv = !dlv && !!evDoc?.private; // álbum privado con venta: oculta para la base, la ven los que tienen la clave (privGrants)
   const max = dlv ? rulesFor(user, st || {}).deliveryPhotos : await albumLimitFor(env, s.uid, eid, set, st, user);
   if (dlv ? max > 0 && (set.photoCount || 0) >= max : isFull(set, max)) throw httpError(402, dlv ? `Llegaste al tope de ${max.toLocaleString('es-AR')} fotos por entrega de tu plan.` : fullMsg(max, isFree(user)));
 
@@ -60,7 +61,7 @@ export async function commitPhoto(req, env, s, eid, pid, publicBase) {
     takenAt: new Date(takenAt), fileName: String(b.fileName || '').slice(0, 120),
     ...(b.takenAtExact === false ? { takenAtExact: false } : {}), // sin hora de cámara: el filtro horario puede no ubicarla
     // Entrega privada: oculta siempre (la base no la deja leer a nadie más que al fotógrafo); la ve el cliente por el Worker.
-    bibs: [], hidden: dlv, ...(dlv ? { delivery: true } : {}), originalDeleted: false, createdAt: new Date(now),
+    bibs: [], hidden: dlv || prv, ...(dlv ? { delivery: true } : {}), ...(prv ? { priv: true } : {}), originalDeleted: false, createdAt: new Date(now),
     uploadedBy: s.by || s.uid, // quién sacó la foto (en el plan Empresas, el colaborador)
   };
   const setPath = `events/${eid}/sets/${s.uid}`;
@@ -122,7 +123,7 @@ export async function deletePhotos(req, env, s, eid) {
     if (p.photographerUid !== s.uid || p.eventId !== eid) return;
     if (s.by && (p.uploadedBy || p.photographerUid) !== s.by) return; // un colaborador solo borra sus fotos
     if (sold.has(id)) {
-      if (!p.hidden) ops.push({ update: `photos/${id}`, data: { hidden: true, soldHidden: true } });
+      if (p.priv ? !p.off : !p.hidden) ops.push({ update: `photos/${id}`, data: { hidden: true, soldHidden: true, ...(p.priv ? { off: true } : {}) } });
       hidden.push(id);
       return;
     }

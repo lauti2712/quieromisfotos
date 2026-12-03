@@ -91,7 +91,7 @@ export async function matchFaces(req, env, ctx, eid) {
 // Índices del evento donde se puede buscar: evento publicado, búsqueda por caras encendida y álbum con la selfie activada.
 async function searchable(env, eid, req) {
   const [ev, st] = await adminGetMany(env, [`events/${eid}`, 'settings/platform']);
-  if (ev?.delivery) await deliveryGateForEvent(req, env, eid, ev); // entrega privada: con el permiso del álbum
+  if (ev?.delivery || ev?.status === 'private') await deliveryGateForEvent(req, env, eid, ev); // entrega o álbum privado: con el permiso del álbum
   else if (!ev || ev.status !== 'published') throw httpError(404, 'El evento no está disponible');
   if (st?.selfieEnabled === false) throw httpError(404, 'La búsqueda por caras no está disponible');
   const uids = ev.photographerUids || [];

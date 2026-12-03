@@ -69,7 +69,7 @@ import { igPostedRequest } from './instagram.js';
 import { waVerify, waWebhook, orderWaLink, orderShortRedirect } from './whatsapp.js';
 import { remindPending } from './reminders.js';
 import { resendPurchaseMail } from './purchase-mail.js';
-import { setAccess, getDirect, deleteDelivery, deliveryInfo, deliveryLogin, deliveryPhotos, deliveryOriginal, deliveryRedirect } from './delivery.js';
+import { setAccess, getDirect, deleteDelivery, deliveryInfo, deliveryLogin, deliveryEnter, deliveryPhotos, deliveryOriginal, deliveryRedirect, setVisibility } from './delivery.js';
 import { createLoginLink, useLoginLink, resetPasswordLink } from './loginlink.js';
 import { claimOrders, convertGuests } from './guests.js';
 import { statsHit } from './stats.js';
@@ -275,10 +275,12 @@ async function route(req, env, ctx) {
     if (parts[2] === 'direct') return getDirect(req, env, parts[1]);
     if (parts[2] === 'delete') return deleteDelivery(req, env, parts[1]);
   }
+  if (m === 'POST' && parts[0] === 'events' && ID_RE.test(parts[1] || '') && parts[2] === 'visibility' && parts.length === 3) return setVisibility(req, env, parts[1]);
   if (parts[0] === 'a' && parts[1]) {
     const slug = parts[1].toLowerCase();
     if (m === 'GET' && parts.length === 2) return deliveryInfo(req, env, slug);
     if (m === 'POST' && parts[2] === 'login' && parts.length === 3) return deliveryLogin(req, env, slug);
+    if (m === 'POST' && parts[2] === 'enter' && parts.length === 3) return deliveryEnter(req, env, slug);
     if (m === 'GET' && parts[2] === 'photos' && parts.length === 3) return deliveryPhotos(req, env, slug);
     if (m === 'POST' && parts[2] === 'original' && parts.length === 4) return deliveryOriginal(req, env, slug, parts[3]);
   }

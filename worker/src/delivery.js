@@ -12,6 +12,11 @@
 //   POST /a/{slug}/login          público {password}                  -> { token, exp }  (30 días en ese dispositivo)
 //   GET  /a/{slug}/photos?after=  X-Delivery-Token                    -> { album, photos, next }
 //   POST /a/{slug}/original/{pid} X-Delivery-Token                    -> { url }  (link al original, 15 min)
+//
+// Álbum privado con venta (events.private == true, status 'private' cuando está a la venta): usa el mismo link + clave, pero
+// en vez de ver las fotos acá, el cliente entra a la galería de siempre (con carrito). Al ingresar la clave, /a/{slug}/enter
+// le deja un permiso en privGrants/{uid}_{eid} (30 días) y las reglas de la base lo dejan leer el álbum y sus fotos.
+//   POST /a/{slug}/enter          Bearer (también invitado) + X-Delivery-Token -> { eventId }
 import { requireUser, isSuperadmin } from './firebase.js';
 import { adminGet, adminGetMany, adminUpdate, adminCommit, adminQuery } from './admin.js';
 import { signToken, verifyToken } from './tokens.js';
@@ -58,12 +63,12 @@ export function checkPassword(p) {
 export const normSlug = s => String(s ?? '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
-// Evento de entrega del que es dueño quien llama (o el superadmin).
-async function ownDelivery(req, env, eid) {
+// Entrega o álbum privado del que es dueño quien llama (o el superadmin). onlyDelivery: solo entregas (no los de venta).
+async function ownDelivery(req, env, eid, onlyDelivery = false) {
   if (!ID_RE.test(eid)) throw httpError(400, 'Evento inválido');
   const c = await requireUser(req, env);
   const ev = await adminGet(env, `events/${eid}`);
-  if (!ev || !ev.delivery) throw httpError(404, 'Entrega no encontrada');
+  if (!ev || !(ev.delivery || (ev.private && !onlyDelivery))) throw httpError(404, 'Entrega no encontrada');
   if (ev.createdBy !== c.sub && !isSuperadmin(c)) throw httpError(403, 'No es tu entrega');
   return ev;
 }
@@ -120,7 +125,7 @@ export async function getDirect(req, env, eid) {
 // límite de pedidos por ejecución del Worker: el panel lo llama hasta que devuelve done: true.
 //   POST /delivery/{eid}/delete   Bearer (dueño)  -> { done }
 export async function deleteDelivery(req, env, eid) {
-  const ev = await ownDelivery(req, env, eid);
+  const ev = await ownDelivery(req, env, eid, true);
   const uid = ev.createdBy;
   // Archivos: hasta 2 páginas de 1000 por bucket en cada llamada.
   for (const [bucket, prefixes] of [[env.PRIVATE, [`e/${eid}/${uid}/`, `faces/${eid}/${uid}/`]], [env.PUBLIC, [`e/${eid}/${uid}/`]]]) {
@@ -148,6 +153,45 @@ export async function deleteDelivery(req, env, eid) {
   return json({ done: true });
 }
 
+// Álbum de venta público ↔ privado (con link y clave). Las fotos se pasan de a tandas: el panel llama hasta done: true.
+// En privado todas las fotos van hidden (la base no las muestra a nadie) + priv; las que el fotógrafo había ocultado llevan off.
+//   POST /events/{eid}/visibility   Bearer (dueño)  {private, after?}  -> { done, next, moved }
+export async function setVisibility(req, env, eid) {
+  if (!ID_RE.test(eid)) throw httpError(400, 'Evento inválido');
+  const c = await requireUser(req, env);
+  const [ev, st] = await adminGetMany(env, [`events/${eid}`, 'settings/platform']);
+  if (!ev || ev.delivery) throw httpError(404, 'Álbum no encontrado');
+  if (!isSuperadmin(c) && (ev.createdBy !== c.sub || ev.kind !== 'own')) throw httpError(403, 'Solo el creador del álbum puede cambiar esto');
+  const b = await req.json().catch(() => ({}));
+  const priv = !!b.private;
+  const after = String(b.after || '');
+  if (priv && !isSuperadmin(c)) {
+    const fromStaging = /^https:\/\/prueba\.quieromisfotos\.com\.ar$/.test(req.headers.get('Origin') || '')
+      || (!!env.FIREBASE_EMULATOR && /^http:\/\/localhost(:\d+)?$/.test(req.headers.get('Origin') || ''));
+    if (!st?.deliveriesEnabled && !fromStaging) throw httpError(403, 'Los álbumes privados todavía no están disponibles.');
+    if (ev.openToJoin || (ev.photographerUids || []).length > 1) throw httpError(409, 'Un álbum con otros fotógrafos no puede ser privado.');
+  }
+  if (!!ev.private !== priv || (priv ? ev.status === 'published' : ev.status === 'private')) {
+    const status = ev.status === 'published' || ev.status === 'private' ? (priv ? 'private' : 'published') : ev.status;
+    await adminUpdate(env, `events/${eid}`, { private: priv, status, updatedAt: new Date() });
+  }
+  // El dueño ve su álbum privado como cliente (galería) sin poner la clave.
+  if (priv && !after) await adminCommit(env, [{ set: `privGrants/${ev.createdBy}_${eid}`, data: { uid: ev.createdBy, eid, exp: new Date(Date.now() + 400 * 86400_000), at: new Date() } }]);
+  const rows = await adminQuery(env, 'photos', {
+    filters: [['eventId', '==', eid]], orderBy: [['__name__', 'asc']], limit: 400, select: ['hidden', 'off', 'priv'],
+    ...(ID_RE.test(after) ? { startAfter: [`photos/${after}`] } : {}),
+  });
+  const todo = rows.filter(p => !!p.priv !== priv);
+  if (todo.length) {
+    await adminCommit(env, todo.map(p => ({
+      update: `photos/${p.id}`,
+      data: priv ? { hidden: true, priv: true, off: !!p.hidden } : { hidden: !!p.off, priv: false, off: false },
+      mask: ['hidden', 'priv', 'off'],
+    })));
+  }
+  return json({ done: rows.length < 400, next: rows.at(-1)?.id || null, moved: todo.length });
+}
+
 // ---------------------------------------------------------------- lado del cliente / invitados
 async function accessOf(env, slug) {
   if (!SLUG_RE.test(slug || '')) throw httpError(404, 'No encontramos este álbum. Revisá el link.');
@@ -156,13 +200,14 @@ async function accessOf(env, slug) {
   return acc;
 }
 
-// ¿Se puede ver? Existe, no venció y el fotógrafo sigue teniendo un plan con entregas.
+// ¿Se puede ver? Existe, no venció y el fotógrafo sigue teniendo un plan con entregas (el privado con venta va en todos
+// los planes, pero tiene que estar publicado: status 'private').
 async function stateOf(env, acc) {
   const [ev, set, user, st] = await adminGetMany(env, [`events/${acc.eventId}`, `events/${acc.eventId}/sets/${acc.uid}`, `users/${acc.uid}`, 'settings/platform']);
-  if (!ev || !ev.delivery) return { ev, set, user, state: 'missing' };
+  if (!ev || !(ev.delivery || ev.private)) return { ev, set, user, state: 'missing' };
   const until = setAvailableUntil(set);
   if (set?.originalsDeleted || (until && until < Date.now())) return { ev, set, user, state: 'expired', until };
-  if (!user || user.status === 'suspended' || !(rulesFor(user, st || {}).deliveries > 0)) return { ev, set, user, state: 'paused', until };
+  if (!user || user.status === 'suspended' || (ev.delivery ? !(rulesFor(user, st || {}).deliveries > 0) : ev.status !== 'private')) return { ev, set, user, state: 'paused', until };
   return { ev, set, user, st, state: 'ok', until };
 }
 const STATE_MSG = {
@@ -184,7 +229,7 @@ export async function deliveryInfo(req, env, slug) {
   const { ev, set, user, state, until } = await stateOf(env, acc);
   if (state === 'missing') throw httpError(404, STATE_MSG.missing);
   // Antes de la clave solo se muestra el nombre del álbum y del fotógrafo (nada de fotos ni portada).
-  return json({ state, message: STATE_MSG[state] || '', album: { name: ev.name || 'Álbum', photographer: albumInfo(ev, set, user, until).photographer } });
+  return json({ state, kind: ev.delivery ? 'delivery' : 'sale', message: STATE_MSG[state] || '', album: { name: ev.name || 'Álbum', photographer: albumInfo(ev, set, user, until).photographer } });
 }
 
 export async function deliveryLogin(req, env, slug) {
@@ -223,10 +268,23 @@ export async function deliveryGate(req, env, slug, acc = null) {
   }
   return acc;
 }
+// Álbum privado con venta: con el permiso de la clave, deja un permiso de lectura para la cuenta (o invitado) que entra.
+export async function deliveryEnter(req, env, slug) {
+  const c = await requireUser(req, env);
+  const acc = await deliveryGate(req, env, slug);
+  const { ev, state } = await stateOf(env, acc);
+  if (state !== 'ok') throw httpError(410, STATE_MSG[state]);
+  if (!ev.private) throw httpError(409, 'Este álbum es una entrega: se ve desde el link.');
+  const exp = new Date(Date.now() + SESSION_DAYS * 86400_000);
+  await adminCommit(env, [{ set: `privGrants/${c.sub}_${acc.eventId}`, data: { uid: c.sub, eid: acc.eventId, exp, at: new Date() } }]);
+  return json({ eventId: acc.eventId });
+}
+
 export async function deliveryPhotos(req, env, slug) {
   const acc = await deliveryGate(req, env, slug);
   const { ev, set, user, st, state, until } = await stateOf(env, acc);
   if (state !== 'ok') throw httpError(410, STATE_MSG[state]);
+  if (!ev.delivery) throw httpError(409, 'Este álbum se ve en la galería.');
   const after = new URL(req.url).searchParams.get('after') || '';
   const m = /^(\d{10,16})_([A-Za-z0-9_-]{6,40})$/.exec(after);
   const rows = await adminQuery(env, 'photos', {
@@ -248,7 +306,7 @@ export async function deliveryOriginal(req, env, slug, pid) {
   const acc = await deliveryGate(req, env, slug);
   const [{ state }, p] = await Promise.all([stateOf(env, acc), adminGet(env, `photos/${pid}`)]);
   if (state !== 'ok') throw httpError(410, STATE_MSG[state]);
-  if (!p || p.eventId !== acc.eventId || p.photographerUid !== acc.uid || !p.delivery) throw httpError(404, 'Foto no encontrada');
+  if (!p || p.eventId !== acc.eventId || p.photographerUid !== acc.uid || !p.delivery || p.priv) throw httpError(404, 'Foto no encontrada');
   if (p.originalDeleted) throw httpError(410, 'El original ya no está disponible');
   const exp = Math.floor(Date.now() / 1000) + LINK_TTL;
   const f = String(p.fileName || '').replace(/[^\w.\- ]+/g, '').slice(0, 80);
