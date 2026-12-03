@@ -1,4 +1,4 @@
-// Panel: planes (Gratis / Lite / Profesional / Premium) y configuración de la web personal del fotógrafo.
+// Panel: planes (Gratis / Pro / Premium) y configuración de la web personal del fotógrafo.
 import { db, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, serverTimestamp } from './fb.js';
 import { $, $$, esc, fmtMoney, fmtTs, toast, errMsg, parseHash } from './util.js';
 import { apiPost, apiGet } from './api.js';
@@ -28,7 +28,20 @@ const plansCompareHtml = (st, current) => plansCompare(st, {
 export async function viewWeb(view, { uid, profile, settings }) {
   // Viene de elegir un plan en "Soy fotógrafo": se abre directo la suscripción.
   const elegir = parseHash().query.get('elegir');
-  if (elegir) history.replaceState(null, '', '#/web');
+  // Vuelve de pagar el dominio propio en Mercado Pago.
+  const domPay = parseHash().query.get('dom');
+  if (elegir || domPay) history.replaceState(null, '', '#/web');
+  if (domPay) {
+    try {
+      const r = await apiPost(`/extensions/${encodeURIComponent(domPay)}/sync`);
+      if (r.status === 'approved') {
+        const fresh = (await getDoc(doc(db, 'users', uid))).data();
+        if (fresh) Object.assign(profile, { domainPaid: fresh.domainPaid, site: fresh.site });
+        toast('✅ Pago recibido. Registramos tu dominio y te avisamos cuando esté andando.');
+      } else if (r.status === 'rejected') toast('El pago del dominio no se aprobó. Probá de nuevo.', 'error');
+      else toast('Tu pago del dominio está pendiente: te avisamos cuando se acredite.');
+    } catch (e) { toast(errMsg(e), 'error'); }
+  }
   // Vuelta de Mercado Pago después de suscribirse.
   if (parseHash().query.get('sub')) {
     history.replaceState(null, '', '#/web');
@@ -62,12 +75,13 @@ export async function viewWeb(view, { uid, profile, settings }) {
   const sub = subSnap?.exists() ? subSnap.data() : null;
   const subActive = sub?.status === 'authorized';
   // Sin planes nuevos: precios guardados en Plataforma, sin "primer mes" (se cobra el mensual).
-  const first = id => (PLANS[id]?.domain && planSpec(id, settings).first > planSpec(id, settings).price ? planSpec(id, settings).first : 0);
+  // El dominio de Premium se paga aparte (ver "Tu dominio propio"): la suscripción es siempre el abono.
+  const first = () => 0;
   const price = id => (id === 'free' ? 'Gratis' : fmtMoney(planSpec(id, settings).price) + '/mes');
 
   view.innerHTML = `
     <h1>Planes y mi web</h1>
-    <p class="muted">Con el plan Profesional vendés sin límite de álbumes, pagás menos comisión y tenés tu propia web con tus fotos, servicios y contacto.</p>
+    <p class="muted">Con el plan Pro tenés más espacio, pagás menos comisión y tenés tu propia web con tus fotos, servicios y contacto.</p>
     ${periodToggleHtml(settings)}
     ${plansCompareHtml(settings, plan)}
     <p class="muted small" style="margin:6px 0 0">* A la comisión de la plataforma se suma la de Mercado Pago, que depende del plazo de cobro que elijas en tu cuenta de MP. Los planes se debitan con Mercado Pago y los cancelás cuando quieras.</p>
@@ -130,7 +144,7 @@ export async function viewWeb(view, { uid, profile, settings }) {
   await drawConfig($('#web-config'), { uid, profile, settings });
 }
 
-async function drawConfig(box, { uid, profile }) {
+async function drawConfig(box, { uid, profile, settings }) {
   const site = { template: 'clasica', accent: '#ff5a1f', tagline: '', heroUrl: '', services: [], clean: false, showEvents: true, ...(profile.site || {}) };
   const snap = await getDocs(query(collection(db, 'portfolio'), where('photographerUid', '==', uid)));
   const photos = snap.docs.map(d => d.data()).sort((a, b) => (a.order || 0) - (b.order || 0) || a.slot - b.slot);
@@ -172,7 +186,7 @@ async function drawConfig(box, { uid, profile }) {
 
       <div class="row end"><button class="btn primary" type="submit">Guardar mi web</button></div>
     </form>
-    ${PLANS[planOf(profile)]?.domain ? domainHtml(profile) : ''}`;
+    ${PLANS[planOf(profile)]?.domain ? domainHtml(profile, settings) : ''}`;
 
   box.style.setProperty('--tpl-accent', site.accent);
   $$('.tpl input', box).forEach(r => r.onchange = () => $$('.tpl', box).forEach(l => l.classList.toggle('on', l.querySelector('input').checked)));
@@ -218,7 +232,8 @@ async function drawConfig(box, { uid, profile }) {
     } catch (err) { toast(errMsg(err), 'error'); }
   };
 
-  // Dominio propio (Premium): buscar disponibilidad y pedirlo; lo registramos y lo conectamos nosotros.
+  // Dominio propio (Premium, opcional): buscar disponibilidad, pagarlo una sola vez y pedirlo; lo registramos y conectamos nosotros.
+  const setup = planSpec('webdomain', settings).setup || 0;
   $('#dom-form')?.addEventListener('submit', async e => {
     e.preventDefault();
     const name = $('#dom-input').value.trim();
@@ -229,30 +244,36 @@ async function drawConfig(box, { uid, profile }) {
       const { results } = await apiGet(`/domains/check?name=${encodeURIComponent(name)}`);
       out.innerHTML = results.map(r => {
         const st = r.available === true ? '✅ Disponible' : r.available === 'probable' ? '✅ Parece disponible' : r.available === false ? '❌ Ya está registrado' : '❔ No pudimos consultarlo';
-        const extra = r.tld === 'com' ? ' <span class="muted small">(costo extra: la diferencia del registro .com, ~US$ 12/año)</span>' : ' <span class="muted small">(incluido)</span>';
+        const extra = r.tld === 'com' ? ' <span class="muted small">(costo extra: la diferencia del registro .com, ~US$ 12/año)</span>' : '';
         return `<div class="row" style="justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)">
           <span><strong>${esc(r.domain)}</strong>${extra}<br><span class="small">${st}</span></span>
-          ${r.available !== false ? `<button type="button" class="btn sm ${r.tld === 'com.ar' ? 'primary' : ''}" data-ask="${esc(r.domain)}">Pedir este</button>` : ''}
+          ${r.available !== false ? `<button type="button" class="btn sm ${r.tld === 'com.ar' ? 'primary' : ''}" data-ask="${esc(r.domain)}">${profile.domainPaid ? 'Pedir este' : `Pagar ${fmtMoney(setup)} y pedirlo`}</button>` : ''}
         </div>`;
       }).join('') + '<p class="muted small" style="margin:6px 0 0">“Parece disponible”: no figura registrado; lo confirmamos al registrarlo en NIC Argentina.</p>';
       $$('[data-ask]', out).forEach(b => b.onclick = async () => {
         b.disabled = true;
         try {
+          // Sin pagar todavía: se paga una sola vez con Mercado Pago y al volver queda pedido.
+          if (!profile.domainPaid) {
+            const { initPoint } = await apiPost('/domains/checkout', { domain: b.dataset.ask });
+            location.href = initPoint;
+            return;
+          }
           const { domain } = await apiPost('/domains/request', { domain: b.dataset.ask });
           profile.site = { ...(profile.site || {}), requestedDomain: domain };
           toast(`Pediste ${domain}. Te avisamos cuando esté andando.`);
-          drawConfig(box, { uid, profile });
+          drawConfig(box, { uid, profile, settings });
         } catch (err) { b.disabled = false; toast(errMsg(err), 'error'); }
       });
     } catch (err) { out.innerHTML = ''; toast(errMsg(err), 'error'); }
   });
   $('#dom-change')?.addEventListener('click', () => {
     profile.site = { ...(profile.site || {}), requestedDomain: '' };
-    drawConfig(box, { uid, profile });
+    drawConfig(box, { uid, profile, settings });
   });
 }
 
-function domainHtml(profile) {
+function domainHtml(profile, settings) {
   const req = profile.site?.requestedDomain || '';
   const active = profile.domainActive && profile.siteDomain;
   const ready = active && (!profile.domainSetup || profile.domainSetup.status === 'active');
@@ -267,7 +288,9 @@ function domainHtml(profile) {
   return `
     <form class="card stack" id="dom-form">
       <h2 style="margin:0">Tu dominio propio</h2>
-      <p class="muted" style="margin:0">Elegí el nombre de tu web: el <strong>.com.ar</strong> está incluido en tu plan. Nosotros lo registramos y lo conectamos.</p>
+      <p class="muted" style="margin:0">${profile.domainPaid
+        ? 'Tu dominio ya está pago: elegí el nombre de tu web. Nosotros lo registramos y lo conectamos.'
+        : `Opcional: tu web en <strong>tunombre.com.ar</strong> en vez de tunombre.quieromisfotos.com.ar. Se paga una sola vez, <strong>${fmtMoney(planSpec('webdomain', settings).setup || 0)}</strong>, y lo registramos y conectamos nosotros (la renovación anual corre por nuestra cuenta mientras tengas Premium).`}</p>
       <div class="row"><input type="text" id="dom-input" placeholder="tunombre" autocomplete="off" autocapitalize="none" style="max-width:260px"><button class="btn primary">Buscar</button></div>
       <div id="dom-results"></div>
       ${note}

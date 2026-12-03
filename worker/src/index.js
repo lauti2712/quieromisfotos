@@ -38,7 +38,7 @@
 //   POST   /plans/subscribe · /plans/sync · /plans/cancel   Bearer (fotógrafo)   suscripción mensual a un plan (MP)
 //   POST   /stats                      (sin login)                            visitas anónimas (una por persona cada 6 h)
 //   POST   /team/invite · /team/join · /team/remove · /team/events   equipo del plan Empresas
-//   GET    /domains/check · POST /domains/request · POST /admin/domains/activate|status   dominio propio (Premium)
+//   GET    /domains/check · POST /domains/checkout · POST /domains/request · POST /admin/domains/activate|status   dominio propio (Premium)
 //   POST   /tags                       Bearer (fotógrafo aprobado) {type, name}  alta de actividad/club/lugar sin duplicados
 //
 // Claves en R2:
@@ -50,7 +50,7 @@ import { activatePhotographer, verifyAccount } from './approval.js';
 import { verifyIdToken, getDocAsUser, requireUser, isSuperadmin } from './firebase.js';
 import { adminGet, adminGetMany, adminQuery } from './admin.js';
 import { isFree, setActive, activeAlbumLimit, rulesFor } from './plans.js';
-import { albumLimitFor, fullMsg } from './quota.js';
+import { albumLimitFor, fullMsg, isFull } from './quota.js';
 import { signToken, verifyToken } from './tokens.js';
 import { json, httpError, apiUrl } from './http.js';
 import { connectUrl, callback, disconnect, mpAccount } from './mp.js';
@@ -75,7 +75,7 @@ import { claimOrders, convertGuests } from './guests.js';
 import { statsHit } from './stats.js';
 import { sharePage } from './share.js';
 import { teamInvite, teamJoin, teamRemove, teamEvents, teamRefresh, canUploadForTeam } from './team.js';
-import { checkDomains, requestDomain, activateDomain, domainStatus, checkPendingDomains } from './domains.js';
+import { checkDomains, requestDomain, domainCheckout, activateDomain, domainStatus, checkPendingDomains } from './domains.js';
 import { renderSite } from './site.js';
 import { scanRequest, scanStorage } from './storage.js';
 import { protectPart, protectCommit } from './reprotect.js';
@@ -221,6 +221,7 @@ async function route(req, env, ctx) {
   if (m === 'POST' && url.pathname === '/team/seats') return changeSeats(req, env);
   if (m === 'GET' && url.pathname === '/domains/check') return checkDomains(req, env);
   if (m === 'POST' && url.pathname === '/domains/request') return requestDomain(req, env);
+  if (m === 'POST' && url.pathname === '/domains/checkout') return domainCheckout(req, env);
   if (m === 'POST' && url.pathname === '/admin/domains/activate') return activateDomain(req, env);
   if (m === 'POST' && url.pathname === '/admin/domains/status') return domainStatus(req, env);
   if (m === 'POST' && url.pathname === '/admin/storage/scan') return scanRequest(req, env);
@@ -378,15 +379,15 @@ async function uploadPhotoPart(req, env, kind, eid, pid, ctx) {
   checkSize(req, kind);
 
   const base = `e/${eid}/${s.uid}/${pid}`;
-  // Tope de fotos del álbum (según el plan + packs comprados): se controla al empezar cada foto.
+  // Espacio de la cuenta (según el plan + packs comprados): se controla al empezar cada foto.
   if (kind === 'preview' && s.dlv) {
     const [set, st, user] = await adminGetMany(env, [`events/${eid}/sets/${s.uid}`, 'settings/platform', `users/${s.uid}`]);
     const max = rulesFor(user, st || {}).deliveryPhotos;
     if (max > 0 && (set?.photoCount || 0) >= max) throw httpError(402, `Llegaste al tope de ${max.toLocaleString('es-AR')} fotos por entrega de tu plan.`);
   } else if (kind === 'preview') {
     const [set, st, user] = await adminGetMany(env, [`events/${eid}/sets/${s.uid}`, 'settings/platform', `users/${s.uid}`]);
-    const maxPhotos = set ? await albumLimitFor(env, s.uid, eid, set, st, user) : 0;
-    if (maxPhotos > 0 && (set.photoCount || 0) >= maxPhotos) throw httpError(402, fullMsg(maxPhotos, isFree(user)));
+    const maxBytes = set ? await albumLimitFor(env, s.uid, eid, set, st, user) : 0;
+    if (isFull(set, maxBytes)) throw httpError(402, fullMsg(maxBytes, isFree(user)));
     // Avisar a los seguidores del evento y del fotógrafo cuando el álbum ya tiene fotos.
     if (set && !set.followersNotifiedAt && (set.photoCount || 0) >= NOTIFY_AT_PHOTOS) {
       ctx.waitUntil(notifyFollowersOnce(env, eid, s.uid).catch(e => console.error('seguidores', e)));

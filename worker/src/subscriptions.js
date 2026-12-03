@@ -1,4 +1,4 @@
-// Suscripciones a los planes (Lite / Profesional / Premium), mensuales o anuales, con Mercado Pago (preapproval), cobradas
+// Suscripciones a los planes (Pro / Premium; Lite y Empresas solo para quien ya los tenía), mensuales o anuales, con Mercado Pago (preapproval), cobradas
 // a la cuenta de la plataforma (MP_ACCESS_TOKEN). Cada cobro aprobado extiende users.proUntil un mes.
 // Se sincroniza al volver de MP, por webhook (si está configurado en la app de MP) y todos los días por cron.
 import { adminGet, adminSet, adminUpdate, adminQuery } from './admin.js';
@@ -6,12 +6,12 @@ import { requireUser, isSuperadmin } from './firebase.js';
 import { mpFetch, panelUrl } from './mp.js';
 import { json, httpError } from './http.js';
 import { notifySuper } from './push.js';
-import { planSpec, PERIODS } from '../../js/plans-core.js';
+import { planSpec, PERIODS, OFFERED_PLANS } from '../../js/plans-core.js';
 const monthsOf = period => PERIODS[period]?.months || 1;
 
-// Premium cobra más el primer pago para cubrir el registro del dominio.
-const PLANS = { lite: { label: 'Profesional Lite', priceKey: 'litePrice' },
-  web: { label: 'Profesional', priceKey: 'webPrice' }, webdomain: { label: 'Profesional Premium', priceKey: 'webDomainPrice', firstKey: 'webDomainFirstPrice' },
+// El dominio propio de Premium ya no va en el primer pago: es opcional y se paga aparte (domains.js).
+const PLANS = { lite: { label: 'Lite', priceKey: 'litePrice' },
+  web: { label: 'Pro', priceKey: 'webPrice' }, webdomain: { label: 'Premium', priceKey: 'webDomainPrice' },
   empresa: { label: 'Empresas', priceKey: 'empresaPrice', firstKey: 'empresaFirstPrice' } };
 const DAY = 86400_000;
 const GRACE = 3 * DAY; // margen por si el débito del mes se demora
@@ -20,7 +20,7 @@ const GRACE = 3 * DAY; // margen por si el débito del mes se demora
 export async function subscribe(req, env) {
   const claims = await requireUser(req, env);
   const { plan, payerEmail, period = 'month' } = await req.json().catch(() => ({}));
-  if (!PLANS[plan]) throw httpError(400, 'Plan inválido');
+  if (!PLANS[plan] || !OFFERED_PLANS.includes(plan)) throw httpError(400, 'Plan inválido');
   if (!PERIODS[period]) throw httpError(400, 'Período inválido');
   const email = String(payerEmail || claims.email || '').trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw httpError(400, 'Ingresá el email de tu cuenta de Mercado Pago');

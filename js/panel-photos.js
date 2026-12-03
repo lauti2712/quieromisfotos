@@ -7,7 +7,8 @@ import { createUploader, fileKey, interruptedUpload, clearInterrupted } from './
 import { uploadSession, postWithToken, loadLogoBitmap } from './api.js';
 import { DEFAULT_WATERMARK, wantsLogo } from './watermark.js';
 import { protectOf } from './protect.js';
-import { albumPhotoLimit } from './data.js';
+import { albumBytesLimit } from './data.js';
+import { fmtGB, LEGACY_PHOTO_BYTES } from './plans-core.js';
 
 const PAGE = 120;
 let activeUploader = null;
@@ -340,14 +341,17 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
     } catch (e) { console.warn('duplicados', e); }
     let fresh = uploadedKeys ? files.filter(f => !uploadedKeys.has(fileKey(f))) : files;
     const dups = files.length - fresh.length; // ya subidas antes
-    // Tope de fotos del álbum (planes nuevos): se suben solo las que entran.
-    const max = albumPhotoLimit(set, settings, profile, others());
+    // Espacio de la cuenta: se suben solo las que entran (por el peso de cada archivo; las que ya están en la cola
+    // cuentan con el peso promedio de las fotos del álbum).
+    const max = albumBytesLimit(set, settings, profile, others());
     if (max) {
-      const room = Math.max(0, max - (set.photoCount || 0) - up.summary().active);
-      if (fresh.length > room) {
-        toast(room ? `Te queda lugar para ${room} foto${room === 1 ? '' : 's'} más en el cupo de tu plan. Se suben las primeras ${room}.` : 'Llegaste al tope de fotos de tu plan entre todos tus álbumes.', 'error');
-        fresh = fresh.slice(0, room);
-        if (!room) { window.onqmfAlbumFull?.(); return; }
+      const avg = set.photoCount ? (set.bytesOriginal || 0) / set.photoCount : LEGACY_PHOTO_BYTES;
+      let room = Math.max(0, max - (set.bytesOriginal || 0) - up.summary().active * avg), n = 0;
+      while (n < fresh.length && fresh[n].size <= room) room -= fresh[n++].size;
+      if (n < fresh.length) {
+        toast(n ? `Te queda espacio para ${n} foto${n === 1 ? '' : 's'} más (${fmtGB(max)} en tu plan). Se suben las primeras ${n}.` : `Se llenó el espacio de tu plan (${fmtGB(max)} entre todos tus álbumes).`, 'error');
+        fresh = fresh.slice(0, n);
+        if (!n) { window.onqmfAlbumFull?.(); return; }
       }
     }
     const skipped = dups + up.add(fresh, $('#up-sub').value);

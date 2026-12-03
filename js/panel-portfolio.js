@@ -38,10 +38,10 @@ export async function viewPortfolio(view, { uid, profile, settings }) {
       <div class="row" style="justify-content:space-between">
         <div><strong>${pro ? `⭐ Plan ${PLANS[planOf(profile)].label}` : 'Plan Gratis'}</strong> · ${used} de ${max} fotos
           ${pro ? `<div class="muted small">Activo hasta el ${esc(fmtTs(profile.proUntil))}</div>` : ''}</div>
-        ${pro ? '' : `<a class="pill accent" href="#/web" style="text-decoration:none">Lite: ${fmtMoney(planSpec('lite', settings).price)}/mes</a>`}
+        ${pro ? '' : `<a class="pill accent" href="#/web" style="text-decoration:none">Pro: ${fmtMoney(planSpec('web', settings).price)}/mes</a>`}
       </div>
       <div class="progress"><span style="width:${Math.min(100, (used / max) * 100)}%"></span></div>
-      ${pro ? '' : `<p class="muted small" style="margin:0">Con <strong>Profesional Lite</strong> subís hasta ${planSpec('lite', settings).portfolio} fotos; con <strong>Profesional</strong>, ${planSpec('web', settings).portfolio} y además tenés tu propia web. <a href="#/web">Ver planes</a></p>`}`;
+      ${pro ? '' : `<p class="muted small" style="margin:0">Con <strong>Pro</strong> subís hasta ${planSpec('web', settings).portfolio} fotos y además tenés tu propia web; con <strong>Premium</strong>, ${planSpec('webdomain', settings).portfolio}. <a href="#/web">Ver planes</a></p>`}`;
   }
 
   const albums = () => [...new Set(items.map(i => (i.album || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));

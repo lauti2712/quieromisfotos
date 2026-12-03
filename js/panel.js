@@ -15,8 +15,8 @@ import {
 import { igHandle } from './text-core.js';
 const waOf = (u, priv) => priv?.whatsapp || u.socials?.whatsapp || '';
 import { initTheme } from './theme.js';
-import { activeAlbumLimit, albumBonusOf, photoBonusOf, bibFeeFor, photoQuota, transferPlanOk, mpWithIva } from './plans-core.js';
-import { loadTaxonomy, loadSettings, DEFAULT_SETTINGS, INITIAL_TAG_TYPES, ACTIVITY_TYPE, USER_TAG_TYPES, tagPills, SERVICES, isPro, mpPlanOf, GEAR_TYPES, PLANS, planOf, siteUrlOf, setUntil, setDeleteAt, GRACE_DAYS, albumPhotoLimit, feePercentFor, isFreePlan, setActive, planSpec, rulesFor, bibsOn } from './data.js';
+import { activeAlbumLimit, albumBonusOf, photoBonusOf, bibFeeFor, storageQuota, transferPlanOk, mpWithIva, GB, fmtGB, OFFERED_PLANS, photosInGB } from './plans-core.js';
+import { loadTaxonomy, loadSettings, DEFAULT_SETTINGS, INITIAL_TAG_TYPES, ACTIVITY_TYPE, USER_TAG_TYPES, tagPills, SERVICES, isPro, mpPlanOf, GEAR_TYPES, PLANS, planOf, siteUrlOf, setUntil, setDeleteAt, GRACE_DAYS, feePercentFor, isFreePlan, setActive, planSpec, rulesFor, bibsOn } from './data.js';
 import { viewWeb } from './panel-web.js';
 import { sellerNet } from './pricing.js';
 import { viewPortfolio } from './panel-portfolio.js';
@@ -282,7 +282,7 @@ async function autoApprove() {
     const r = await apiPost('/photographers/activate');
     if (r.status !== 'approved') return;
     S.profile = (await getDoc(doc(db, 'users', S.user.uid))).data();
-    toast(r.trialDays ? `🎉 Tu cuenta está activa, con ${r.trialDays} días de Profesional gratis` : '🎉 Tu cuenta está activa');
+    toast(r.trialDays ? `🎉 Tu cuenta está activa, con ${r.trialDays} días de Pro gratis` : '🎉 Tu cuenta está activa');
   } catch (e) { console.error('aprobación', e); }
 }
 
@@ -868,7 +868,7 @@ async function viewHome() {
         ${rows.map(x => `<tr><td><a href="#/evento/${x.ev.id}">${esc(x.ev.name)}</a></td><td>${countdownHtml(x.ev, x.set)}</td><td>${x.set.photoCount}</td>
           ${lvl >= 2 ? `<td>${x.views}</td><td>${x.pv}</td><td>${x.ca}</td>` : ''}<td>${x.sold}</td>
           ${lvl >= 2 ? `<td>${x.views ? ((x.sold / x.views) * 100).toFixed(1) : '—'}</td>` : ''}<td>${fmtMoney(x.net)}</td></tr>`).join('')}
-      </table></div>${lvl < 2 ? lockNote('Profesional Lite', 'Visitas, fotos vistas y agregadas al carrito por evento') : ''}</div>` : ''}
+      </table></div>${lvl < 2 ? lockNote('Pro', 'Visitas, fotos vistas y agregadas al carrito por evento') : ''}</div>` : ''}
       ${topPhotos.length ? `<div class="card"><h2>📈 Tus fotos más vendidas</h2><p class="muted small" style="margin-top:0">Fijate qué tomas funcionan para repetirlas en el próximo evento.</p>
         <div class="top-photos">${topPhotos.map(([, v]) => `<a href="#/evento/${v.ev}" class="top-photo"><img src="${esc(v.thumb)}" alt="" loading="lazy"><span>×${v.n}</span></a>`).join('')}</div></div>` : ''}
       ${lvl >= 3 ? `<div class="card"><h2>Ventas por semana</h2>
@@ -879,14 +879,14 @@ async function viewHome() {
       <div class="card"><h2>Visitas por día</h2>
         <div class="spark tall">${visitsDay.map(d => `<span style="height:${Math.max(2, (d.v / maxV) * 100)}%" title="${d.k}: ${d.v} visitas"></span>`).join('')}</div>
         <p class="muted small" style="margin:6px 0 0">Últimos 30 días, eventos y perfil.</p></div>`
-      : `<div class="card">${lockNote('Profesional', 'Ventas por semana, visitas por día, ticket promedio y fotos por compra')}</div>`}
+      : `<div class="card">${lockNote('Pro', 'Ventas por semana, visitas por día, ticket promedio y fotos por compra')}</div>`}
       ${lvl >= 4 ? `<div class="card"><h2>Cuándo se vende</h2>
         <div class="spark tall">${hours.map((v, h) => `<span style="height:${Math.max(2, (v / maxH) * 100)}%" title="${h}:00 a ${h + 1}:00: ${v} ventas"></span>`).join('')}</div>
         <div class="spark-labels">${hours.map((v, h) => `<span>${h % 3 ? '' : `${h}h`}</span>`).join('')}</div></div>
       <div class="card"><h2>De dónde llega la gente</h2>
         ${srcTotal ? Object.entries(src).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="item-row"><span class="grow">${esc(SRC[k] || k)}</span><strong>${Math.round((v / srcTotal) * 100)}%</strong></div>`).join('')
           : '<p class="muted">Todavía no hay visitas registradas.</p>'}</div>`
-      : `<div class="card">${lockNote('Profesional Premium', 'Horarios en que más vendés y de dónde llega la gente')}</div>`}`;
+      : `<div class="card">${lockNote('Premium', 'Horarios en que más vendés y de dónde llega la gente')}</div>`}`;
   }
 
   // ---- cobro por transferencia: saldo de comisiones, o la invitación a activarlo / a subir de plan
@@ -997,7 +997,7 @@ function viewProfile() {
         <div class="row">
           <label class="btn sm">Subir portada<input type="file" id="pf-pcover-file" accept="image/*" hidden></label>
           <button type="button" class="btn sm ghost" id="pf-pcover-rm">Quitar portada</button>
-        </div>` : `<p class="muted small" style="margin:0">🔒 Foto de portada en tu perfil: con el plan <a href="#/web">Profesional Lite</a> o superior.</p>`}
+        </div>` : `<p class="muted small" style="margin:0">🔒 Foto de portada en tu perfil: con el plan <a href="#/web">Pro</a> o superior.</p>`}
       <h3 style="margin-top:6px">Cámaras</h3>
       <p class="muted small" style="margin:0">Contá con qué equipo trabajás: cámaras, lentes, drone, iluminación…</p>
       <div id="pf-gear" class="stack"></div>
@@ -1624,7 +1624,7 @@ async function viewMyEvents() {
       : `<div class="card"><div class="empty">Todavía no estás en ningún evento.<br>Creá uno nuevo o sumate a un evento general.</div></div>`}`;
   $('#new').onclick = () => eventDialog(null);
   $('#new-dlv')?.addEventListener('click', () => (myRules().deliveries > 0 ? eventDialog(null, null, { delivery: true })
-    : toast('Las entregas privadas están en los planes pagos (desde Profesional Lite).', 'error')));
+    : toast('Las entregas privadas están en los planes pagos (desde Pro).', 'error')));
   $('#join').onclick = joinDialog;
   $$('[data-share]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); shareEvent(evs.find(x => x.id === b.dataset.share)); });
 }
@@ -1670,7 +1670,7 @@ function retentionState(set) {
 }
 const fmtMs = ms => new Date(ms).toLocaleDateString('es-AR', { day: 'numeric', month: 'long' });
 
-// Cupo de fotos de la cuenta (entre todos sus álbumes, mientras existan los originales) + packs comprados.
+// Espacio de la cuenta (originales de todos sus álbumes, mientras existan) + packs comprados.
 // mySets: eid -> set de cada álbum de la cuenta (se recarga cada minuto como mucho).
 let mySets = { at: 0, map: new Map() };
 async function loadMySets(force = false) {
@@ -1684,25 +1684,25 @@ async function loadMySets(force = false) {
 }
 const otherSets = eid => [...mySets.map].filter(([id, s]) => id !== eid && s).map(([, s]) => s);
 function capOf(set, eid) {
-  const q = photoQuota(S.profile, S.settings, [set, ...otherSets(eid)]);
-  return { max: q.max, used: q.used, fmt: n => `${Number(n).toLocaleString('es-AR')} fotos`, photos: true };
+  const q = storageQuota(S.profile, S.settings, [set, ...otherSets(eid)]);
+  return { max: q.max, used: q.used, fmt: fmtGB };
 }
 
-// Elegir plan y pagar con Mercado Pago (a la plataforma): kind 'time' = más días de venta, 'space' = más fotos (o GB) en el álbum.
+// Elegir plan y pagar con Mercado Pago (a la plataforma): kind 'time' = más días de venta, 'space' = más GB mientras exista el álbum.
 function extensionDialog(ev, set, kind = 'time') {
   const space = kind === 'space';
   const cap = capOf(set, ev.id);
-  const plans = (space ? S.settings.storagePlans : S.settings.extensionPlans || []).filter(p => (space ? (cap.photos ? p.photos : p.gb) : p.days) > 0 && p.price > 0);
+  const plans = (space ? S.settings.storagePlans : S.settings.extensionPlans || []).filter(p => (space ? p.gb : p.days) > 0 && p.price > 0);
   if (!plans.length) return toast(`Todavía no hay planes de ${space ? 'espacio' : 'extensión'}. Escribinos por WhatsApp.`, 'error');
   const from = Math.max(setUntil(set), Date.now());
-  const dlg = openDialog(space ? 'Más fotos' : 'Extender plazo', `
+  const dlg = openDialog(space ? 'Más espacio' : 'Extender plazo', `
     <p class="muted" style="margin-top:0">${space
       ? `Usás ${cap.fmt(cap.used)} de ${cap.fmt(cap.max)} entre todos tus álbumes. Sumá lugar para seguir subiendo: vale mientras exista el álbum <strong>${esc(ev.name)}</strong> (cuando se borran sus originales, se libera junto con sus fotos).`
       : `Tus fotos de <strong>${esc(ev.name)}</strong> se siguen vendiendo y los originales no se borran.`}</p>
     <div class="stack">${plans.map((p, i) => `
       <label class="check card" style="margin:0;padding:12px"><input type="radio" name="ext-plan" value="${esc(p.id)}" ${i === 0 ? 'checked' : ''}>
-        <span class="grow"><strong>${esc(cap.photos ? `+${p.photos} fotos` : (p.label || `+${p.gb} GB`))}</strong> · ${fmtMoney(p.price)}<br><span class="muted small">${space
-          ? `Tu cupo queda en ${cap.fmt(cap.max + (cap.photos ? p.photos : p.gb * 1e9))}`
+        <span class="grow"><strong>${esc(p.label || `+${p.gb} GB`)}</strong> · ${fmtMoney(p.price)}<br><span class="muted small">${space
+          ? `Tu espacio queda en ${cap.fmt(cap.max + p.gb * GB)} (unas ${photosInGB(p.gb).toLocaleString('es-AR')} fotos más)`
           : `Se vende hasta el ${fmtMs(from + p.days * 86400000)}`}</span></span></label>`).join('')}
     </div>`, '<button class="btn primary" id="ext-pay">Pagar con Mercado Pago</button>');
   $('#ext-pay', dlg).onclick = async () => {
@@ -2245,7 +2245,7 @@ async function viewEvent(id) {
       const other = others[i].data(), del = setDeleteAt(sets[i]);
       $('#dz').classList.add('hidden');
       $('#dz').insertAdjacentHTML('beforebegin', `<div class="notice warn">Con el plan <strong>Gratis</strong> podés tener <strong>1 álbum activo a la vez</strong>, y ya tenés <a href="#/evento/${others[i].id}">${esc(other.name)}</a>${del ? ` (se libera el ${fmtMs(del)})` : ''}.
-        <div class="row" style="margin-top:8px"><a class="btn primary sm" href="#/web">⭐ Pasarme a Profesional</a></div></div>`);
+        <div class="row" style="margin-top:8px"><a class="btn primary sm" href="#/web">⭐ Pasarme a Pro</a></div></div>`);
     }).catch(() => {});
   }
   // Vuelta de Mercado Pago después de pagar una extensión.
@@ -2523,7 +2523,7 @@ function removeAlbumDialog(ev) {
   };
 }
 
-// Link corto propio para el álbum del fotógrafo: quieromisfotos.com.ar/{alias} (Profesional y Premium).
+// Link corto propio para el álbum del fotógrafo: quieromisfotos.com.ar/{alias} (Pro y Premium).
 async function drawShortLink(ev) {
   const box = $('#short-link');
   if (!box) return;
@@ -2573,8 +2573,8 @@ function renderSetEditor(ev, set, reload) {
       ${S.profile.mpConnected ? '' : '<div class="notice danger"><strong>Tus fotos todavía no se pueden comprar:</strong> los compradores ven "todavía no está a la venta" hasta que <a href="#/mp">vincules Mercado Pago</a>.</div>'}
       <div class="row">
         <span class="pill">📷 ${set.photoCount || 0} fotos</span>
-        <span class="pill" title="Cuentan las fotos de todos tus álbumes hasta que se borran sus originales">🗂️ ${(c => (c.max ? `Tu plan: ${c.used.toLocaleString('es-AR')} de ${c.fmt(c.max)} en total` : 'Sin tope de fotos'))(capOf(set, ev.id))}</span>
-        ${isFreePlan(S.profile) ? '<a class="btn sm" href="#/web">⭐ Más fotos con un plan pago</a>' : capOf(set, ev.id).max ? '<button class="btn sm" id="space-btn">➕ Más fotos</button>' : ''}
+        <span class="pill" title="Cuentan los originales de todos tus álbumes hasta que se borran">🗂️ ${(c => (c.max ? `Espacio usado: ${c.fmt(c.used)} de ${c.fmt(c.max)}` : 'Espacio sin tope'))(capOf(set, ev.id))}</span>
+        ${isFreePlan(S.profile) ? '<a class="btn sm" href="#/web">⭐ Más espacio con Pro</a>' : capOf(set, ev.id).max ? '<button class="btn sm" id="space-btn">➕ Más espacio</button>' : ''}
       </div>
       ${(c => c.max ? `<div class="meter"><span class="${c.used >= c.max ? 'danger' : c.used >= c.max * 0.9 ? 'warn' : ''}" style="width:${Math.min(100, (c.used / c.max) * 100).toFixed(1)}%"></span></div>` : '')(capOf(set, ev.id))}
       <div id="short-link"></div>
@@ -2829,7 +2829,7 @@ async function viewAdminPhotographers() {
   const bals = new Map((balSnap?.docs || []).map(d => [d.id, d.data()]));
   const reported = (repSnap?.docs || []).map(d => ({ id: d.id, ...d.data() }));
   const owedOf = uid => { const b = bals.get(uid) || {}; return Math.max(0, Math.round(((b.accrued || 0) - (b.paid || 0)) * 100) / 100); };
-  const planSel = (u, i, attr) => `<select ${attr}="${u.uid}" style="width:auto"><option value="">Elegí el plan…</option>${Object.entries(PLANS).filter(([k]) => k !== 'free').map(([k, p]) => `<option value="${k}" ${(reqs[i]?.plan || (planOf(u) !== 'free' ? planOf(u) : '')) === k ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select>`;
+  const planSel = (u, i, attr) => `<select ${attr}="${u.uid}" style="width:auto"><option value="">Elegí el plan…</option>${Object.entries(PLANS).filter(([k]) => k !== 'free' && (OFFERED_PLANS.includes(k) || planOf(u) === k)).map(([k, p]) => `<option value="${k}" ${(reqs[i]?.plan || (planOf(u) !== 'free' ? planOf(u) : '')) === k ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select>`;
   $('#pl').innerHTML = users.length ? users.map((u, i) => {
     const wa = waOf(u, privs[i]), live = liveBy.get(u.uid) || { albums: 0, photos: 0 }, sold = soldBy.get(u.uid) || 0;
     const open = photogOpen.has(u.uid);
@@ -2895,8 +2895,8 @@ async function viewAdminPhotographers() {
               : `${planSel(u, i, 'data-cplan-sel')}<button class="btn sm" data-courtesy="${u.uid}" title="Plan sin costo y sin vencimiento, hasta que lo quites">🎁 Dar plan de cortesía</button>`}
           </div>
           <div class="row" style="gap:6px;margin-top:8px">
-            <button class="btn sm ghost" data-pbonus="${u.uid}" title="Más fotos en su cupo, por un tiempo, a modo de prueba">📈 Fotos de prueba</button>
-            ${photoBonusOf(u) ? `<span class="pill accent">📈 +${photoBonusOf(u).photos} fotos hasta ${esc(new Date(photoBonusOf(u).until).toLocaleDateString('es-AR'))}</span>` : ''}
+            <button class="btn sm ghost" data-pbonus="${u.uid}" title="Más espacio, por un tiempo, a modo de prueba">📈 Espacio de prueba</button>
+            ${photoBonusOf(u) ? `<span class="pill accent">📈 +${photoBonusOf(u).gb} GB hasta ${esc(new Date(photoBonusOf(u).until).toLocaleDateString('es-AR'))}</span>` : ''}
             ${planOf(u) === 'free' ? `<button class="btn sm ghost" data-bonus="${u.uid}" title="Más álbumes activos a la vez, por un tiempo, a modo de prueba">🗂️ Álbumes de prueba</button>` : ''}
             ${albumBonusOf(u) ? `<span class="pill accent">🗂️ +${albumBonusOf(u).count} álbum${albumBonusOf(u).count === 1 ? '' : 'es'} hasta ${esc(new Date(albumBonusOf(u).until).toLocaleDateString('es-AR'))}</span>` : ''}
           </div>
@@ -2963,24 +2963,24 @@ async function viewAdminPhotographers() {
     };
     $('#bn-off', dlg)?.addEventListener('click', () => save(null));
   });
-  // Fotos de prueba: más fotos en total (sobre el cupo de su plan) hasta una fecha.
+  // Espacio de prueba: más GB (sobre el espacio de su plan) hasta una fecha.
   $$('[data-pbonus]').forEach(b => b.onclick = () => {
     const u = users.find(x => x.uid === b.dataset.pbonus);
     const cur = photoBonusOf(u);
-    const base = planSpec(planOf(u), S.settings).totalPhotos || 0;
-    const dlg = openDialog(`Fotos de prueba · ${u.displayName}`, `
-      <p class="muted small" style="margin:0">Su plan permite ${base ? `${base.toLocaleString('es-AR')} fotos en total` : 'fotos sin tope'}. Sumale fotos extra a su cupo por un tiempo para que pruebe la plataforma.</p>
-      <label class="field">Fotos extra<input type="number" id="pb-n" min="50" max="20000" step="50" value="${cur?.photos || 500}"></label>
+    const base = planSpec(planOf(u), S.settings).storageGB || 0;
+    const dlg = openDialog(`Espacio de prueba · ${u.displayName}`, `
+      <p class="muted small" style="margin:0">Su plan tiene ${base ? `${base} GB` : 'espacio sin tope'}. Sumale GB por un tiempo para que pruebe la plataforma.</p>
+      <label class="field">GB extra<input type="number" id="pb-n" min="1" max="500" step="1" value="${cur?.gb || 5}"></label>
       <label class="field">Hasta el<input type="date" id="pb-until" value="${new Date(cur?.until || Date.now() + 30 * 86400000).toISOString().slice(0, 10)}"></label>`,
       `${cur ? '<button class="btn ghost danger" id="pb-off">Quitar</button>' : ''}<button class="btn primary" id="pb-save">Guardar</button>`);
     const save = async photoBonus => {
-      try { await updateDoc(doc(db, 'users', u.uid), { photoBonus }); dlg.close(); toast(photoBonus ? `Listo: ${base ? base + photoBonus.photos : 'sin tope'} fotos en total hasta el ${new Date(photoBonus.until.toMillis()).toLocaleDateString('es-AR')}` : 'Fotos de prueba quitadas'); viewAdminPhotographers(); }
+      try { await updateDoc(doc(db, 'users', u.uid), { photoBonus }); dlg.close(); toast(photoBonus ? `Listo: ${base ? `${base + photoBonus.gb} GB` : 'sin tope'} hasta el ${new Date(photoBonus.until.toMillis()).toLocaleDateString('es-AR')}` : 'Espacio de prueba quitado'); viewAdminPhotographers(); }
       catch (e) { toast(errMsg(e), 'error'); }
     };
     $('#pb-save', dlg).onclick = () => {
-      const photos = Math.round(Number($('#pb-n', dlg).value) || 0), d = $('#pb-until', dlg).value;
-      if (!(photos > 0) || !d) return toast('Completá la cantidad y la fecha.', 'error');
-      save({ photos, until: Timestamp.fromMillis(Date.parse(`${d}T23:59:59-03:00`)), givenAt: Timestamp.now() });
+      const gb = Math.round(Number($('#pb-n', dlg).value) || 0), d = $('#pb-until', dlg).value;
+      if (!(gb > 0) || !d) return toast('Completá los GB y la fecha.', 'error');
+      save({ gb, until: Timestamp.fromMillis(Date.parse(`${d}T23:59:59-03:00`)), givenAt: Timestamp.now() });
     };
     $('#pb-off', dlg)?.addEventListener('click', () => save(null));
   });
@@ -3138,12 +3138,12 @@ async function viewAdminPhotographers() {
       // de suspendida, el plazo de los recordatorios arranca de nuevo.
       const upd = { status: b.dataset.st, statusChangedAt: serverTimestamp(), suspendedReason: null, suspendedAt: b.dataset.st === 'suspended' ? serverTimestamp() : null,
         ...(u?.status === 'suspended' && b.dataset.st !== 'suspended' ? { reactivatedAt: serverTimestamp() } : {}) };
-      // Prueba gratis del plan Profesional al aprobar (una sola vez por fotógrafo, con planes nuevos).
+      // Prueba gratis del plan Pro al aprobar (una sola vez por fotógrafo, con planes nuevos).
       const trialDays = Number(S.settings.trialDays ?? 30);
       const gaveTrial = b.dataset.st === 'approved' && trialDays > 0 && u && !u.trialUsed && planOf(u) === 'free';
       if (gaveTrial) Object.assign(upd, { plan: 'web', proUntil: Timestamp.fromMillis(Date.now() + trialDays * 86400000), trial: true, trialUsed: true });
       await updateDoc(doc(db, 'users', b.dataset.uid), upd);
-      toast(b.dataset.st === 'approved' ? `Fotógrafo aprobado${gaveTrial ? ` con ${trialDays} días de Profesional gratis` : ''}` : 'Estado actualizado');
+      toast(b.dataset.st === 'approved' ? `Fotógrafo aprobado${gaveTrial ? ` con ${trialDays} días de Pro gratis` : ''}` : 'Estado actualizado');
       viewAdminPhotographers();
     } catch (e) { toast(errMsg(e), 'error'); }
   });
@@ -3683,7 +3683,7 @@ async function viewAdminStorage() {
       <p class="muted small" style="margin:0">Última medición: ${st.scannedAt ? st.scannedAt.toDate().toLocaleString('es-AR') : '—'} (se recalcula sola todos los días).</p>
     </div>
     <form class="card stack" id="lim-form"><h2 style="margin:0">Subida de fotos</h2>
-      <p class="muted small" style="margin:0">El cupo de fotos de cada plan (entre todos sus álbumes) se define en Plataforma → Planes. Referencia: una foto ocupa ~${fmtBytes(top.length ? top.reduce((a, t) => a + t.bytes, 0) / Math.max(1, top.reduce((a, t) => a + (t.photos || 0), 0)) : 12e6)}.</p>
+      <p class="muted small" style="margin:0">El espacio de cada plan (GB entre todos sus álbumes) se define en Plataforma → Planes; los packs de abajo suman GB a un álbum. Referencia: una foto ocupa ~${fmtBytes(top.length ? top.reduce((a, t) => a + t.bytes, 0) / Math.max(1, top.reduce((a, t) => a + (t.photos || 0), 0)) : 12e6)}.</p>
       <label class="check"><input type="checkbox" id="lim-opt" ${S.settings.optimizeOriginals !== false ? 'checked' : ''}> Optimizar los originales al subir (todos los fotógrafos)</label>
       <p class="muted small" style="margin:0">Se guardan a la misma resolución con calidad JPEG 92%: no se nota a simple vista ni impresa, ocupan ~40-50% y la subida es más rápida. Si lo destildás, se guarda el archivo exacto de la cámara.</p>
       <label class="check"><input type="checkbox" id="lim-selfie" ${S.settings.selfieEnabled !== false ? 'checked' : ''}> 🤳 Búsqueda por selfie (todos los fotógrafos)</label>
@@ -3742,7 +3742,7 @@ async function viewAdminStorage() {
     $('#lim-plans').innerHTML = sp.length ? sp.map((p, i) => `
       <div class="row">
         <input type="text" data-i="${i}" data-k="label" value="${esc(p.label || '')}" placeholder="Nombre (ej: +5 GB)" style="flex:2;min-width:140px">
-        <input type="number" data-i="${i}" data-k="photos" value="${p.photos || ''}" placeholder="Fotos" min="50" step="50" style="flex:1;min-width:80px" title="Fotos extra (planes nuevos)">
+        <input type="number" data-i="${i}" data-k="gb" value="${p.gb || ''}" placeholder="GB" min="1" step="1" style="flex:1;min-width:80px" title="GB extra mientras exista el álbum">
         <input type="number" data-i="${i}" data-k="price" value="${p.price || ''}" placeholder="Precio ARS" min="1" style="flex:1;min-width:100px">
         <button type="button" class="btn sm danger" data-rm="${i}">✕</button>
       </div>`).join('') : '<p class="muted small" style="margin:0">Sin packs: si un álbum se llena, el fotógrafo no puede comprar más.</p>';
@@ -3750,12 +3750,12 @@ async function viewAdminStorage() {
     $$('#lim-plans [data-rm]').forEach(b => b.onclick = () => { sp.splice(+b.dataset.rm, 1); drawPlans(); });
   };
   drawPlans();
-  $('#lim-add').onclick = () => { sp.push({ id: newId(), label: '', photos: 500, price: 0 }); drawPlans(); };
+  $('#lim-add').onclick = () => { sp.push({ id: newId(), label: '', gb: 5, price: 0 }); drawPlans(); };
   $('#lim-form').onsubmit = async e => {
     e.preventDefault();
-    const clean = sp.filter(p => p.label || p.price).map(p => ({ id: p.id || newId(), label: (p.label || '').trim() || `+${p.photos} fotos`,
-      photos: Math.round(Number(p.photos) || 0), price: Math.round(p.price) }));
-    if (clean.some(p => !(p.photos > 0) || !(p.price > 0))) return toast('Cada pack necesita cantidad de fotos y precio.', 'error');
+    const clean = sp.filter(p => p.label || p.price).map(p => ({ id: p.id || newId(), label: (p.label || '').trim() || `+${p.gb} GB`,
+      gb: Math.round((Number(p.gb) || 0) * 10) / 10, price: Math.round(p.price) }));
+    if (clean.some(p => !(p.gb > 0) || !(p.price > 0))) return toast('Cada pack necesita GB y precio.', 'error');
     try {
       await setDoc(doc(db, 'settings', 'platform'), { optimizeOriginals: $('#lim-opt').checked, bibsEnabled: $('#lim-bibs').checked, selfieEnabled: $('#lim-selfie').checked, storagePlans: clean, updatedAt: serverTimestamp() }, { merge: true });
       S.settings = await loadSettings(true);
@@ -3875,13 +3875,13 @@ async function viewAdminTags() {
 // ================================================================ superadmin: plataforma
 // Tabla de condiciones por plan (Plataforma) -> campos de settings/platform.
 const PLAN_KEYS = {
-  free: { fee: 'freeFeePercent', portfolio: 'freePortfolioLimit', totalPhotos: 'freeTotalPhotos', albums: 'freeAlbums', days: 'freeRetentionDays', deliveries: 'freeDeliveries', deliveryPhotos: 'freeDeliveryPhotos', deliveryMonths: 'freeDeliveryMonths' },
-  lite: { price: 'litePrice', year: 'liteYearPrice', quarter: 'liteQuarterPrice', fee: 'liteFeePercent', portfolio: 'litePortfolioLimit', totalPhotos: 'liteTotalPhotos', albums: 'liteAlbums', days: 'liteRetentionDays', deliveries: 'liteDeliveries', deliveryPhotos: 'liteDeliveryPhotos', deliveryMonths: 'liteDeliveryMonths', featured: 'liteFeatured' },
-  web: { price: 'webPrice', year: 'webYearPrice', quarter: 'webQuarterPrice', fee: 'webFeePercent', portfolio: 'webPortfolioLimit', totalPhotos: 'webTotalPhotos', albums: 'webAlbums', days: 'webRetentionDays', deliveries: 'webDeliveries', deliveryPhotos: 'webDeliveryPhotos', deliveryMonths: 'webDeliveryMonths', featured: 'webFeatured' },
+  free: { fee: 'freeFeePercent', portfolio: 'freePortfolioLimit', storageGB: 'freeStorageGB', albums: 'freeAlbums', days: 'freeRetentionDays', deliveries: 'freeDeliveries', deliveryPhotos: 'freeDeliveryPhotos', deliveryMonths: 'freeDeliveryMonths' },
+  lite: { price: 'litePrice', year: 'liteYearPrice', quarter: 'liteQuarterPrice', fee: 'liteFeePercent', portfolio: 'litePortfolioLimit', storageGB: 'liteStorageGB', albums: 'liteAlbums', days: 'liteRetentionDays', deliveries: 'liteDeliveries', deliveryPhotos: 'liteDeliveryPhotos', deliveryMonths: 'liteDeliveryMonths', featured: 'liteFeatured' },
+  web: { price: 'webPrice', year: 'webYearPrice', quarter: 'webQuarterPrice', fee: 'webFeePercent', portfolio: 'webPortfolioLimit', storageGB: 'webStorageGB', albums: 'webAlbums', days: 'webRetentionDays', deliveries: 'webDeliveries', deliveryPhotos: 'webDeliveryPhotos', deliveryMonths: 'webDeliveryMonths', featured: 'webFeatured' },
   webdomain: { price: 'webDomainPrice', setup: 'webDomainSetupPrice', year: 'webDomainYearPrice', quarter: 'webDomainQuarterPrice', fee: 'webDomainFeePercent', portfolio: 'webDomainPortfolioLimit',
-    totalPhotos: 'webDomainTotalPhotos', albums: 'webDomainAlbums', days: 'webDomainRetentionDays', deliveries: 'webDomainDeliveries', deliveryPhotos: 'webDomainDeliveryPhotos', deliveryMonths: 'webDomainDeliveryMonths', featured: 'webDomainFeatured' },
+    storageGB: 'webDomainStorageGB', albums: 'webDomainAlbums', days: 'webDomainRetentionDays', deliveries: 'webDomainDeliveries', deliveryPhotos: 'webDomainDeliveryPhotos', deliveryMonths: 'webDomainDeliveryMonths', featured: 'webDomainFeatured' },
   empresa: { price: 'empresaPrice', setup: 'empresaSetupPrice', year: 'empresaYearPrice', quarter: 'empresaQuarterPrice', fee: 'empresaFeePercent', portfolio: 'empresaPortfolioLimit',
-    totalPhotos: 'empresaTotalPhotos', albums: 'empresaAlbums', days: 'empresaRetentionDays', deliveries: 'empresaDeliveries', deliveryPhotos: 'empresaDeliveryPhotos', deliveryMonths: 'empresaDeliveryMonths', featured: 'empresaFeatured', team: 'empresaSeats', seatPrice: 'empresaSeatPrice' },
+    storageGB: 'empresaStorageGB', albums: 'empresaAlbums', days: 'empresaRetentionDays', deliveries: 'empresaDeliveries', deliveryPhotos: 'empresaDeliveryPhotos', deliveryMonths: 'empresaDeliveryMonths', featured: 'empresaFeatured', team: 'empresaSeats', seatPrice: 'empresaSeatPrice' },
 };
 function readPlanCfg() {
   const out = {};
@@ -3912,7 +3912,7 @@ async function drawAdminTransfer() {
     <h2 style="margin:0">🏦 Cobro por transferencia</h2>
     <p class="muted small" style="margin:0">El comprador transfiere al alias del fotógrafo (sin comisión de Mercado Pago) y se acredita solo. Tu comisión se acumula como saldo que el fotógrafo te paga a los datos de abajo; lo confirmás en Fotógrafos.</p>
     <div class="stack" style="gap:6px"><strong class="small">Planes que pueden ofrecerlo</strong>
-      ${['lite', 'web', 'webdomain', 'empresa'].map(id => `<label class="check"><input type="checkbox" data-trplan="${id}" ${plans.includes(id) ? 'checked' : ''}> ${esc(PLANS[id]?.label || id)}</label>`).join('')}</div>
+      ${['web', 'webdomain'].map(id => `<label class="check"><input type="checkbox" data-trplan="${id}" ${plans.includes(id) ? 'checked' : ''}> ${esc(PLANS[id]?.label || id)}</label>`).join('')}</div>
     <strong class="small">Tus datos para que te paguen el saldo</strong>
     <label class="field">Alias<input type="text" id="fb-alias" maxlength="40" value="${esc(bank.alias || '')}"></label>
     <label class="field">CBU / CVU<input type="text" id="fb-cbu" maxlength="30" inputmode="numeric" value="${esc(bank.cbu || '')}"></label>
@@ -4095,20 +4095,20 @@ async function viewAdminPlans() {
     <form id="apf" class="stack">
       <div class="card stack">
         <h2>Planes</h2>
-        <p class="muted small" style="margin:0">Fotos en total: cupo de la cuenta entre todos sus álbumes (cuentan hasta que se borran los originales). Álbumes: activos a la vez. 0 = sin tope. Los planes pagos pueden comprar packs de fotos (en Almacenamiento); Gratis no.</p>
+        <p class="muted small" style="margin:0">Espacio (GB): originales de todos sus álbumes (cuentan hasta que se borran). Álbumes: activos a la vez. 0 = sin tope. Los planes pagos pueden comprar packs de GB (en Almacenamiento); Gratis no. Lite y Empresas ya no se ofrecen (quien los tenga los conserva).</p>
         <div class="table-wrap"><table class="list plan-cfg">
-          <tr><th>Plan</th><th>Precio</th><th>Comisión %</th><th>Portfolio</th><th>Fotos en total</th><th>Álbumes</th><th>Días de venta</th><th>Entregas privadas</th><th>Destacado</th></tr>
-          ${[['free', 'Gratis'], ['lite', 'Profesional Lite'], ['web', 'Profesional'], ['webdomain', 'Profesional Premium'], ['empresa', 'Empresas']].map(([id, label]) => {
+          <tr><th>Plan</th><th>Precio</th><th>Comisión %</th><th>Portfolio</th><th>Espacio (GB)</th><th>Álbumes</th><th>Días de venta</th><th>Entregas privadas</th><th>Destacado</th></tr>
+          ${OFFERED_PLANS.map(id => [id, PLANS[id].label]).map(([id, label]) => {
             const p = planSpec(id, st);
             const num = (k, v, step = 1) => `<input type="number" data-k="${k}" min="0" step="${step}" value="${v ?? ''}">`;
-            return `<tr data-plan="${id}"><td><strong>${label}</strong>${id === 'free' ? '' : id === 'web' ? '<br><span class="muted small">con web</span>' : id === 'webdomain' ? '<br><span class="muted small">web + dominio</span>' : id === 'empresa' ? `<br><span class="muted small">web + dominio + equipo</span><span class="hint">Colaboradores incluidos</span>${num('team', p.team)}<span class="hint">Lugar extra ($/mes)</span>${num('seatPrice', p.seatPrice)}` : ''}</td>
+            return `<tr data-plan="${id}"><td><strong>${label}</strong>${id === 'free' ? '' : id === 'web' ? '<br><span class="muted small">con web</span>' : id === 'webdomain' ? '<br><span class="muted small">web + dominio opcional</span>' : id === 'empresa' ? `<br><span class="muted small">web + dominio + equipo</span><span class="hint">Colaboradores incluidos</span>${num('team', p.team)}<span class="hint">Lugar extra ($/mes)</span>${num('seatPrice', p.seatPrice)}` : ''}</td>
               <td>${id === 'free' ? '—' : `<span class="hint">Mensual</span>${num('price', p.price)}
-                ${PLANS[id]?.domain ? `<span class="hint">Adicional del primer pago (dominio, una sola vez)</span>${num('setup', p.setup)}` : ''}
+                ${PLANS[id]?.domain ? `<span class="hint">Dominio propio (opcional, pago único)</span>${num('setup', p.setup)}` : ''}
                 <span class="hint">Trimestral (0 = no se ofrece)</span>${num('quarter', p.quarter)}
                 <span class="hint">Anual</span>${num('year', p.year)}`}</td>
               <td>${num('fee', p.baseFee ?? p.fee, 0.1)}</td>
               <td>${num('portfolio', p.portfolio)}</td>
-              <td>${num('totalPhotos', p.totalPhotos, 100)}</td>
+              <td>${num('storageGB', p.storageGB, 1)}<span class="hint">≈ ${photosInGB(p.storageGB).toLocaleString('es-AR')} fotos</span></td>
               <td>${num('albums', p.albums)}</td>
               <td>${num('days', p.days)}</td>
               <td><span class="hint">A la vez (0 = no tiene)</span>${num('deliveries', p.deliveries)}<span class="hint">Fotos por entrega</span>${num('deliveryPhotos', p.deliveryPhotos, 100)}<span class="hint">Meses</span>${num('deliveryMonths', p.deliveryMonths)}</td>
@@ -4121,7 +4121,7 @@ async function viewAdminPlans() {
           <span class="hint" style="flex:1">Mientras dure, se cobra esta comisión en todos los planes (si es menor que la del plan) y se muestra en Soy fotógrafo. 0 = sin promo.</span>
         </div>
         <label class="check"><input type="checkbox" id="a-dlv" ${st.deliveriesEnabled ? 'checked' : ''}> <span>📦 Entregas privadas visibles para los fotógrafos <span class="muted small">(apagado: solo las ves vos y el sitio de prueba)</span></span></label>
-        <label class="field" style="max-width:320px">Prueba gratis de Profesional para fotógrafos nuevos (días)<input type="number" id="a-trial" min="0" max="90" step="1" value="${st.trialDays ?? 30}">
+        <label class="field" style="max-width:320px">Prueba gratis de Pro para fotógrafos nuevos (días)<input type="number" id="a-trial" min="0" max="90" step="1" value="${st.trialDays ?? 30}">
           <span class="hint">Se da al aprobar al fotógrafo, una sola vez. 0 = sin prueba. Rige con los planes nuevos.</span></label>
         <div class="row"><button type="button" class="btn sm" id="a-mpacc">💳 Ver la cuenta que cobra los planes</button><span class="small" id="a-mpacc-out"></span></div>
         </div>

@@ -332,20 +332,20 @@ urls.append((f'{SITE}/guias/', None))
 # La del sitio (#/soy-fotografo) tiene animación y calculadora, pero Google no indexa rutas con #.
 # Precios y condiciones: los de Plataforma, con el mismo cálculo que el sitio (js/plans-core.js, vía node).
 st = get('settings/platform') or {}
-PLAN_IDS = [('free', 'Gratis'), ('lite', 'Profesional Lite'), ('web', 'Profesional'), ('webdomain', 'Profesional Premium'), ('empresa', 'Empresas')]
+PLAN_IDS = [('free', 'Gratis'), ('web', 'Pro'), ('webdomain', 'Premium')]
 js = ("import { planSpec, planFeatures } from './js/plans-core.js';"
       "const st = JSON.parse(process.argv[1]);"
-      "console.log(JSON.stringify(Object.fromEntries(['free','lite','web','webdomain','empresa'].map(id => [id, { ...planSpec(id, st), items: planFeatures(id, st) }]))));")
+      "console.log(JSON.stringify(Object.fromEntries(['free','web','webdomain'].map(id => [id, { ...planSpec(id, st), items: planFeatures(id, st) }]))));")
 plans = json.loads(subprocess.check_output(['node', '--input-type=module', '-e', js, json.dumps(st, default=str)], cwd=ROOT))
 money = lambda n: '$' + f'{int(n):,}'.replace(',', '.')
 free_fee = str(plans['free']['fee']).replace('.', ',')
 # Promo de comisión vigente (la calcula plans-core.js): se muestra arriba de los planes.
-promo_until = plans['lite'].get('promoUntil') or plans['free'].get('promoUntil')
+promo_until = plans['web'].get('promoUntil') or plans['free'].get('promoUntil')
 MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
 promo_html = (f'<div class="lp-promo">🎉 <strong>Promo de lanzamiento: comisión del {free_fee}% en todos los planes</strong> hasta el '
               f'{int(promo_until[8:10])} de {MESES[int(promo_until[5:7]) - 1]}. Registrate ahora y vendé pagando menos.</div>') if promo_until else ''
 FAQ = [
-    ('¿Cuánto cuesta vender fotos en Quiero Mis Fotos?', f'Podés empezar gratis: sin costo fijo, solo una comisión del {free_fee}% por venta más la comisión de Mercado Pago. Los planes pagos bajan la comisión y suman álbumes ilimitados, web propia y dominio.'),
+    ('¿Cuánto cuesta vender fotos en Quiero Mis Fotos?', f'Podés empezar gratis: sin costo fijo, solo una comisión del {free_fee}% por venta más la comisión de Mercado Pago. Los planes pagos bajan la comisión y suman más espacio, álbumes ilimitados, web propia y la opción de tu dominio.'),
     ('¿Cómo cobro las fotos que vendo?', 'Cada venta se paga con Mercado Pago y la plata entra directo a tu cuenta. Vos elegís en Mercado Pago el plazo de acreditación: al instante o a más días, con menos comisión.'),
     *([('¿Puedo cobrar por transferencia?', f'Sí, en {", ".join(n for i, n in PLAN_IDS if i in (st.get("transfer") or {}).get("plans", []))}. Tus clientes te transfieren a tu alias de Mercado Pago y la venta se acredita sola: no pagás la comisión de Mercado Pago. La comisión de Quiero Mis Fotos se acumula y la pagás aparte por transferencia.')]
       if (st.get('transfer') or {}).get('plans') else []),
@@ -387,8 +387,7 @@ soy_body = f'''<div class="lp">
   <li><strong>Historial de álbumes:</strong> cuando un álbum termina, queda guardado con 10 fotos de muestra y libera el lugar.</li>
   <li><strong>Seguidores:</strong> la gente te sigue y le avisamos cuando subís fotos nuevas.</li>
   <li><strong>Perfil y portfolio</strong> con botón de WhatsApp para que te pidan presupuesto.</li>
-  <li><strong>Tu propia web</strong> (tunombre.quieromisfotos.com.ar) o tu dominio .com.ar, con los planes Profesional.</li>
-  <li><strong>Plan Empresas</strong> para productoras y equipos de fotógrafos: cada uno sube a tus álbumes y vos cobrás todo.</li>
+  <li><strong>Tu propia web</strong> (tunombre.quieromisfotos.com.ar) con el plan Pro, o tu dominio .com.ar con Premium.</li>
 </ul></section>
 <section class="lp-sec" id="planes"><h2>Planes para fotógrafos</h2>{promo_html}{plans_cmp}{period_js}
   <p class="muted small">* A la comisión de cada plan se suma la de Mercado Pago, que depende del plazo de cobro que elijas. En todos los planes elegís quién paga la tasa de servicio: la absorbés vos, mitad y mitad, o la paga toda el comprador. Los planes pagos se cobran por Mercado Pago y los cancelás cuando quieras.</p></section>

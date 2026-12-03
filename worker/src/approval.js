@@ -2,7 +2,7 @@
 // Con la aprobación prendida, cada cuenta nueva espera que el superadmin la apruebe a mano; apagada, se aprueba sola.
 //   POST /photographers/activate  (Bearer fotógrafo pendiente) -> { status }
 // El panel lo llama al terminar el alta y cada vez que entra un pendiente: la primera vez avisa al superadmin del registro.
-// Igual que al aprobar a mano: la primera vez se le da la prueba gratis de Profesional.
+// Igual que al aprobar a mano: la primera vez se le da la prueba gratis de Pro.
 import { adminGetMany, adminUpdate, adminCommit, serviceToken } from './admin.js';
 import { requireUser, isSuperadmin } from './firebase.js';
 import { planOf } from './plans.js';
