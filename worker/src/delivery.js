@@ -168,7 +168,7 @@ export async function setVisibility(req, env, eid) {
   if (priv && !isSuperadmin(c)) {
     const fromStaging = /^https:\/\/prueba\.quieromisfotos\.com\.ar$/.test(req.headers.get('Origin') || '')
       || (!!env.FIREBASE_EMULATOR && /^http:\/\/localhost(:\d+)?$/.test(req.headers.get('Origin') || ''));
-    if (!st?.deliveriesEnabled && !fromStaging) throw httpError(403, 'Los álbumes privados todavía no están disponibles.');
+    if (!st?.privateAlbumsEnabled && !st?.deliveriesEnabled && !fromStaging) throw httpError(403, 'Los álbumes privados todavía no están disponibles.');
     if (ev.openToJoin || (ev.photographerUids || []).length > 1) throw httpError(409, 'Un álbum con otros fotógrafos no puede ser privado.');
   }
   if (!!ev.private !== priv || (priv ? ev.status === 'published' : ev.status === 'private')) {

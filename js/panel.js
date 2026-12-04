@@ -45,6 +45,8 @@ const myFee = () => feePercentFor(S.profile, S.settings);
 const myRules = () => rulesFor(S.profile, S.settings);
 // Entregas privadas: visibles si están prendidas en Plataforma (o para el superadmin y en el sitio de prueba, para probarlas).
 const deliveriesOn = () => !!(S.settings.deliveriesEnabled || S.isSuper || /^prueba\./.test(location.hostname) || location.hostname === 'localhost');
+// Álbumes privados con venta: interruptor propio (se lanzan sin las entregas).
+const privateOn = () => !!(S.settings.privateAlbumsEnabled || deliveriesOn());
 // Álbum de venta a la vista: público ('published') o privado con link y clave ('private').
 const isLive = ev => ev?.status === 'published' || ev?.status === 'private';
 const liveStatus = ev => (ev?.private ? 'private' : 'published');
@@ -1882,7 +1884,7 @@ function eventDialog(ev, onSaved, opts = {}) {
   const canDeliver = myRules().deliveries > 0;
   const kindPick = isNew && !general && !opts.upcoming && deliveriesOn();
   // Álbum de venta privado (link + clave): en todos los planes, mientras las entregas estén habilitadas.
-  const visPick = !general && !ev.delivery && !opts.upcoming && (isNew || ev.kind === 'own') && (deliveriesOn() || !!ev.private);
+  const visPick = !general && !ev.delivery && !opts.upcoming && (isNew || ev.kind === 'own') && (privateOn() || !!ev.private);
   const canPriv = (ev.photographerUids || []).length <= 1;
   const dlg = openDialog(isNew ? (general ? 'Nuevo evento general' : opts.upcoming ? 'Tu próximo evento' : opts.delivery ? 'Nueva entrega privada' : 'Nuevo álbum') : ev.delivery ? 'Editar entrega' : 'Editar evento', `
     ${kindPick ? `<div class="field"><span>¿Para qué es?</span>
@@ -4173,7 +4175,8 @@ async function viewAdminPlans() {
           <label class="field" style="max-width:200px">hasta el (inclusive)<input type="date" id="a-promo-until" value="${esc('promoUntil' in st ? st.promoUntil || '' : '2026-11-15')}"></label>
           <span class="hint" style="flex:1">Mientras dure, se cobra esta comisión en todos los planes (si es menor que la del plan) y se muestra en Soy fotógrafo. 0 = sin promo.</span>
         </div>
-        <label class="check"><input type="checkbox" id="a-dlv" ${st.deliveriesEnabled ? 'checked' : ''}> <span>📦 Entregas privadas y álbumes privados con venta visibles para los fotógrafos <span class="muted small">(apagado: solo las ves vos y el sitio de prueba)</span></span></label>
+        <label class="check"><input type="checkbox" id="a-dlv" ${st.deliveriesEnabled ? 'checked' : ''}> <span>📦 Entregas privadas visibles para los fotógrafos <span class="muted small">(apagado: solo las ves vos y el sitio de prueba)</span></span></label>
+        <label class="check"><input type="checkbox" id="a-prv" ${st.privateAlbumsEnabled ? 'checked' : ''}> <span>🔒 Álbumes privados con venta (link + clave) para todos los fotógrafos</span></label>
         <label class="field" style="max-width:320px">Prueba gratis de Pro para fotógrafos nuevos (días)<input type="number" id="a-trial" min="0" max="90" step="1" value="${st.trialDays ?? 30}">
           <span class="hint">Se da al aprobar al fotógrafo, una sola vez. 0 = sin prueba. Rige con los planes nuevos.</span></label>
         <div class="row"><button type="button" class="btn sm" id="a-mpacc">💳 Ver la cuenta que cobra los planes</button><span class="small" id="a-mpacc-out"></span></div>
@@ -4215,7 +4218,7 @@ async function viewAdminPlans() {
     const b = e.submitter; if (b) b.disabled = true;
     try {
       await setDoc(doc(db, 'settings', 'platform'), {
-        ...readPlanCfg(), trialDays: Math.round(Number($('#a-trial').value) || 0), deliveriesEnabled: $('#a-dlv').checked,
+        ...readPlanCfg(), trialDays: Math.round(Number($('#a-trial').value) || 0), deliveriesEnabled: $('#a-dlv').checked, privateAlbumsEnabled: $('#a-prv').checked,
         promoFee: Number($('#a-promo-fee').value) || 0, promoUntil: $('#a-promo-until').value || '',
         updatedAt: serverTimestamp(),
       }, { merge: true });
