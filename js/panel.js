@@ -45,6 +45,20 @@ const myFee = () => feePercentFor(S.profile, S.settings);
 const myRules = () => rulesFor(S.profile, S.settings);
 // Entregas privadas: visibles si están prendidas en Plataforma (o para el superadmin y en el sitio de prueba, para probarlas).
 const deliveriesOn = () => !!(S.settings.deliveriesEnabled || S.isSuper || /^prueba\./.test(location.hostname) || location.hostname === 'localhost');
+// Álbumes privados con venta: interruptor propio (se lanzan sin las entregas).
+const privateOn = () => !!(S.settings.privateAlbumsEnabled || deliveriesOn());
+// Álbum de venta a la vista: público ('published') o privado con link y clave ('private').
+const isLive = ev => ev?.status === 'published' || ev?.status === 'private';
+const liveStatus = ev => (ev?.private ? 'private' : 'published');
+// Pasa el álbum a público o privado (el Worker cambia el evento y sus fotos, de a tandas).
+async function setVisibility(eid, priv) {
+  let after = null;
+  for (let i = 0; i < 200; i++) {
+    const r = await apiPost(`/events/${eid}/visibility`, { private: priv, ...(after ? { after } : {}) });
+    if (r.done) return;
+    after = r.next;
+  }
+}
 
 initRefresh({ busy: uploadsInProgress });
 
@@ -1632,9 +1646,10 @@ async function viewMyEvents() {
 function statusPill(ev) {
   if (ev.delivery) return '<span class="pill accent" title="Solo con el link y la clave">🔒 Entrega privada</span>';
   if (ev.status === 'removed') return '<span class="pill">Eliminado por el fotógrafo</span>';
-  if (ev.status !== 'published' && ev.publishMode === 'scheduled' && ev.publishAt) return `<span class="pill accent" title="Se publica solo">📅 Se publica el ${esc(fmtWhen(ev.publishAt.toMillis?.() || 0))}</span>`;
-  if (ev.status !== 'published' && ev.publishMode === 'afterUpload') return '<span class="pill accent" title="Se publica solo cuando termine la subida">⏳ Se publica al terminar la subida</span>';
-  return ev.status === 'published' ? '<span class="pill ok">Publicado</span>' : '<span class="pill warn">Borrador</span>';
+  const lock = ev.private ? ' <span class="pill accent" title="Solo entra quien tenga el link y la clave">🔒 Privado</span>' : '';
+  if (!isLive(ev) && ev.publishMode === 'scheduled' && ev.publishAt) return `<span class="pill accent" title="Se publica solo">📅 Se publica el ${esc(fmtWhen(ev.publishAt.toMillis?.() || 0))}</span>${lock}`;
+  if (!isLive(ev) && ev.publishMode === 'afterUpload') return '<span class="pill accent" title="Se publica solo cuando termine la subida">⏳ Se publica al terminar la subida</span>' + lock;
+  return (isLive(ev) ? '<span class="pill ok">Publicado</span>' : '<span class="pill warn">Borrador</span>') + lock;
 }
 
 function panelEventCard(ev, extra = {}) {
@@ -1736,6 +1751,11 @@ function setStatsHtml(set) {
 // Compartir: el fotógrafo comparte su álbum (galería filtrada por él); el superadmin, el evento completo.
 function shareEvent(ev) {
   if (!ev) return;
+  if (ev.private) {
+    if (!ev.deliverySlug) return toast('Primero elegí el link y la clave del álbum privado (en el álbum).', 'error');
+    if (!isLive(ev)) toast('Ojo: el álbum está en borrador. Publicalo para que el link funcione.', 'error');
+    return shareLink({ title: ev.name, text: `📸 Ya están las fotos de ${ev.name}. Entrá con la clave que te pasé:`, url: `https://ver.quieromisfotos.com.ar/a/${ev.deliverySlug}` });
+  }
   if (ev.status !== 'published') toast('Ojo: el evento está en borrador. Publicalo para que el link funcione.', 'error');
   const mine = !S.isSuper && (ev.photographerUids || []).includes(S.user.uid);
   const url = eventUrl(ev.id, mine && (ev.photographerUids || []).length > 1 ? S.user.uid : '');
@@ -1825,7 +1845,7 @@ const pad2 = n => String(n).padStart(2, '0');
 const localDT = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 function pubModeHtml(ev) {
   // Álbum nuevo: por defecto se publica al terminar la subida. Existente: lo que tenga.
-  const cur = !ev?.id ? 'afterUpload' : ev.status === 'published' ? 'published' : (ev.publishMode || 'draft');
+  const cur = !ev?.id ? 'afterUpload' : isLive(ev) ? 'published' : (ev.publishMode || 'draft');
   const at = ev?.publishAt?.toMillis?.() || Date.now() + 86400000;
   const opt = (v, t, h) => `<label class="check"><input type="radio" name="ev-pub" value="${v}" ${cur === v ? 'checked' : ''}> <span>${t} <span class="muted small">${h}</span></span></label>`;
   return `<div class="field"><span>¿Cuándo se publica?</span>
@@ -1863,6 +1883,9 @@ function eventDialog(ev, onSaved, opts = {}) {
   // Entrega privada: un trabajo ya cobrado (casamiento, 15…) que se entrega con link y clave, sin marca de agua ni venta.
   const canDeliver = myRules().deliveries > 0;
   const kindPick = isNew && !general && !opts.upcoming && deliveriesOn();
+  // Álbum de venta privado (link + clave): en todos los planes, mientras las entregas estén habilitadas.
+  const visPick = !general && !ev.delivery && !opts.upcoming && (isNew || ev.kind === 'own') && (privateOn() || !!ev.private);
+  const canPriv = (ev.photographerUids || []).length <= 1;
   const dlg = openDialog(isNew ? (general ? 'Nuevo evento general' : opts.upcoming ? 'Tu próximo evento' : opts.delivery ? 'Nueva entrega privada' : 'Nuevo álbum') : ev.delivery ? 'Editar entrega' : 'Editar evento', `
     ${kindPick ? `<div class="field"><span>¿Para qué es?</span>
       <label class="check"><input type="radio" name="ev-kind" value="sale" ${opts.delivery ? '' : 'checked'}> <span>📸 <strong>Para vender</strong> <span class="muted small">— público, con marca de agua (deportes, eventos abiertos)</span></span></label>
@@ -1901,6 +1924,10 @@ function eventDialog(ev, onSaved, opts = {}) {
     </div>
     ${isNew && !general ? `<label class="field sale-only" style="max-width:260px">Precio por foto (ARS)<input type="number" id="ev-price" min="1" step="1" inputmode="numeric" required value="${(S.profile.defaults?.price || 0) > 0 ? S.profile.defaults.price : ''}" placeholder="Ej: 2500">
       <span class="hint">${(S.profile.defaults?.price || 0) > 0 ? 'Es el que usaste la última vez. Lo podés cambiar.' : 'Sin precio no se puede publicar ni vender.'} Los packs y demás opciones, en el álbum.</span></label>` : ''}
+    ${visPick ? `<div class="field sale-only"><span>¿Quién lo ve?</span>
+      <label class="check"><input type="radio" name="ev-vis" value="public" ${ev.private ? '' : 'checked'}> <span>🌐 <strong>Público</strong> <span class="muted small">— aparece en el sitio y en Google: cualquiera lo encuentra y compra</span></span></label>
+      <label class="check"><input type="radio" name="ev-vis" value="private" ${ev.private ? 'checked' : ''} ${canPriv ? '' : 'disabled'}> <span>🔒 <strong>Privado</strong> <span class="muted small">— solo entra quien tenga el link y la clave (colegios, cumpleaños, eventos cerrados). Igual compran las fotos con marca de agua, como siempre.${canPriv ? '' : ' No se puede con otros fotógrafos en el álbum.'}</span></span></label>
+    </div>` : ''}
     <div class="sale-only">${pubModeHtml(ev)}</div>
     <label class="field hidden">Estado<select id="ev-status"><option value="draft" ${ev.status !== 'published' ? 'selected' : ''}>Borrador (no visible al público)</option><option value="published" ${ev.status === 'published' ? 'selected' : ''}>Publicado (ya tiene link para compartir)</option></select></label>
     ${general ? '<p class="muted small" style="margin:0">Los eventos generales siempre están abiertos para que se sumen fotógrafos.</p>'
@@ -1908,6 +1935,13 @@ function eventDialog(ev, onSaved, opts = {}) {
     <p class="muted small dlv-only hidden" style="margin:0">🔒 Al crearla elegís el link y la clave para tu cliente. Se ve sin marca de agua, se descarga en calidad original y tiene búsqueda por selfie.</p>
   `, `<button class="btn" data-close>Cancelar</button><button class="btn primary" id="ev-save">${isNew ? 'Crear' : 'Guardar'}</button>`);
   const isDlv = () => (kindPick ? $('input[name=ev-kind]:checked', dlg)?.value === 'delivery' : !!ev.delivery);
+  const wantPriv = () => !isDlv() && (visPick ? $('input[name=ev-vis]:checked', dlg)?.value === 'private' : !!ev.private);
+  const applyVis = () => {
+    const o = $('#ev-open', dlg);
+    if (o) { o.disabled = wantPriv(); if (wantPriv()) o.checked = false; }
+  };
+  $$('input[name=ev-vis]', dlg).forEach(r => r.addEventListener('change', applyVis));
+  applyVis();
   const applyKind = () => {
     $$('.sale-only', dlg).forEach(x => x.classList.toggle('hidden', isDlv()));
     $$('.dlv-only', dlg).forEach(x => x.classList.toggle('hidden', !isDlv()));
@@ -2018,14 +2052,19 @@ function eventDialog(ev, onSaved, opts = {}) {
     const pub = dlv ? { mode: 'draft', status: 'draft', at: null } : readPubMode(dlg); // una entrega nunca se publica
     if (pub.error) return toast(pub.error, 'error');
     $('#ev-status', dlg).value = pub.status;
-    if (pub.mode !== 'draft' && ev?.status !== 'published' && !await requireVerified()) return;
+    if (pub.mode !== 'draft' && !isLive(ev) && !await requireVerified()) return;
+    const priv = wantPriv();
+    // Privado: se publica recién con link y clave (un álbum nuevo arranca en borrador y el Worker lo marca privado).
+    let status = pub.status;
+    const noAccess = priv && status === 'published' && (isNew || !ev.deliverySlug);
+    if (status === 'published' && priv) status = noAccess ? 'draft' : 'private';
     const tagNames = [...sel].map(id => tax.tagById.get(id)?.name || '');
     const data = {
       name, date, location: loc, venue, city, tagIds: [...sel].filter(id => tax.tagById.has(id)),
       coverUrl: $('#ev-cover', dlg).value.trim(),
-      status: pub.status,
+      status,
       publishMode: dlv || pub.status === 'published' ? null : pub.mode, publishAt: pub.at,
-      openToJoin: general ? true : !dlv && $('#ev-open', dlg).checked,
+      openToJoin: general ? true : !dlv && !priv && $('#ev-open', dlg).checked,
       searchTokens: searchTokens(name, loc, ...tagNames),
       igTags: dlv ? [] : [...igs],
       updatedAt: serverTimestamp(),
@@ -2033,7 +2072,7 @@ function eventDialog(ev, onSaved, opts = {}) {
     // Sin precio no se publica: en un álbum nuevo se pide acá; al publicar uno existente, se mira el precio del álbum.
     const price = isNew && !general && !dlv ? Math.round(Number($('#ev-price', dlg).value) || 0) : 0;
     if (isNew && !general && !dlv && pub.mode !== 'draft' && !(price > 0)) return toast('Poné el precio por foto para publicar el álbum (o elegí "Borrador").', 'error');
-    if (!isNew && !dlv && pub.mode !== 'draft' && ev.status !== 'published' && !await hasPrice(ev)) return;
+    if (!isNew && !dlv && pub.mode !== 'draft' && !isLive(ev) && !await hasPrice(ev)) return;
     const btn = $('#ev-save', dlg); btn.disabled = true;
     try {
       if (isNew) {
@@ -2049,12 +2088,19 @@ function eventDialog(ev, onSaved, opts = {}) {
         if (!general && price > 0) S.profile.defaults = { ...(S.profile.defaults || {}), price };
         dlg.close();
         if (dlv) { toast('Entrega creada. Elegí el link y la clave para tu cliente.'); location.hash = `#/evento/${ref.id}`; return; }
+        if (priv) {
+          try { await setVisibility(ref.id, true); }
+          catch (e) { toast(`Álbum creado, pero quedó público en borrador: ${errMsg(e)}`, 'error'); location.hash = `#/evento/${ref.id}`; return; }
+          toast('Álbum privado creado. Elegí el link y la clave para que entren.');
+          location.hash = `#/evento/${ref.id}?nuevo=1`; return;
+        }
         toast(pub.mode === 'scheduled' ? `Álbum creado: se publica solo el ${fmtWhen(pub.at.toMillis())}` : pub.mode === 'afterUpload' ? 'Álbum creado: se publica solo cuando termines de subir las fotos' : pub.mode === 'draft' ? 'Álbum creado como borrador' : 'Álbum creado y publicado');
         location.hash = `#/evento/${ref.id}${general ? '' : '?nuevo=1'}`;
       } else {
+        if (!dlv && priv !== !!ev.private) await setVisibility(ev.id, priv);
         await updateDoc(doc(db, 'events', ev.id), data);
         dlg.close();
-        toast('Evento guardado');
+        toast(noAccess ? 'Guardado. Para publicarlo, elegí primero el link y la clave del álbum privado.' : priv !== !!ev.private ? (priv ? '🔒 El álbum ahora es privado: solo entra quien tenga el link y la clave' : '🌐 El álbum ahora es público') : 'Evento guardado');
         onSaved?.();
       }
     } catch (e) { btn.disabled = false; toast(errMsg(e), 'error'); }
@@ -2088,7 +2134,7 @@ async function viewEvent(id) {
           <a class="btn sm" target="_blank" href="index.html#/evento/${ev.id}?f=${esc(S.user.uid)}" title="Abre la galería tal como la ve el comprador">👁️ Ver como cliente</a>
           <button class="btn sm share-btn" id="ev-share">🔗 Compartir</button>
           ${canEdit ? `<button class="btn sm" id="ev-edit">Editar</button>` : ''}
-          ${canEdit ? (ev.status === 'published' ? '<button class="btn sm" id="ev-toggle">Despublicar</button>' : `<button class="btn primary publish-now" id="ev-toggle">🚀 Publicar ahora</button><button class="btn" id="ev-sched">📅 ${ev.publishMode === 'scheduled' && ev.publishAt ? `Programado: ${esc(fmtWhen(ev.publishAt.toMillis()))}` : ev.publishMode === 'afterUpload' ? 'Al terminar la subida' : 'Programar publicación'}</button>`) : ''}
+          ${canEdit ? (isLive(ev) ? '<button class="btn sm" id="ev-toggle">Despublicar</button>' : `<button class="btn primary publish-now" id="ev-toggle">🚀 Publicar ahora</button><button class="btn" id="ev-sched">📅 ${ev.publishMode === 'scheduled' && ev.publishAt ? `Programado: ${esc(fmtWhen(ev.publishAt.toMillis()))}` : ev.publishMode === 'afterUpload' ? 'Al terminar la subida' : 'Programar publicación'}</button>`) : ''}
         </div>
       </div>
       <div id="ev-state"></div>
@@ -2105,9 +2151,10 @@ async function viewEvent(id) {
   if (canEdit) {
     $('#ev-edit').onclick = () => eventDialog(ev, reload);
     $('#ev-toggle').onclick = async () => {
-      if (ev.status !== 'published' && !await requireVerified()) return;
-      if (ev.status !== 'published' && !await hasPrice(ev)) return;
-      try { await updateDoc(doc(db, 'events', id), { status: ev.status === 'published' ? 'draft' : 'published', publishMode: null, publishAt: null, updatedAt: serverTimestamp() }); reload(); }
+      if (!isLive(ev) && ev.private && !ev.deliverySlug) { $('#dv-access')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return toast('Primero elegí el link y la clave del álbum privado.', 'error'); }
+      if (!isLive(ev) && !await requireVerified()) return;
+      if (!isLive(ev) && !await hasPrice(ev)) return;
+      try { await updateDoc(doc(db, 'events', id), { status: isLive(ev) ? 'draft' : liveStatus(ev), publishMode: null, publishAt: null, updatedAt: serverTimestamp() }); reload(); }
       catch (e) { toast(errMsg(e), 'error'); }
     };
   }
@@ -2149,7 +2196,7 @@ async function viewEvent(id) {
       const packs = packsEditor($('#sp-packs', dlg), st.packs || [], () => $('#sp-fee', dlg).value, () => Number($('#sp-price', dlg).value) || 0);
       $('#sp-save', dlg).onclick = async () => {
         const price = Math.round(Number($('#sp-price', dlg).value) || 0);
-        if (!(price > 0) && ev.status === 'published') return toast('El evento está publicado: el precio por foto tiene que ser mayor a 0.', 'error');
+        if (!(price > 0) && isLive(ev)) return toast('El evento está publicado: el precio por foto tiene que ser mayor a 0.', 'error');
         try {
           await updateDoc(doc(db, 'events', id, 'sets', u.uid), { price, packs: packs.get(), feeMode: $('#sp-fee', dlg).value, updatedAt: serverTimestamp() });
           dlg.close(); toast(`Precios de ${u.displayName || 'el fotógrafo'} guardados.`); viewEvent(id);
@@ -2205,7 +2252,8 @@ async function viewEvent(id) {
         ${n ? '' : `<div class="row" style="flex-basis:100%;margin-top:6px"><span class="muted small grow">🔗 El link ya funciona: mandalo ahora y la gente ve las fotos a medida que se suben.</span>
           <button class="btn sm" id="ws-copy">Copiar link</button><a class="btn sm primary" id="ws-wa" target="_blank" rel="noopener">💬 WhatsApp</a></div>`}</div>` : '';
       $('#ws-up')?.addEventListener('click', e => { e.preventDefault(); ($('#dz') || $('#set-photos'))?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
-      if (!n && $('#ws-copy')) {
+      if (!n && $('#ws-copy') && ev.private) $('#ws-copy').closest('.row').remove();
+      else if (!n && $('#ws-copy')) {
         const url = eventUrl(ev.id, (ev.photographerUids || []).length > 1 ? me : '');
         $('#ws-copy').onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copiado'); } catch { toast(url); } };
         $('#ws-wa').href = `https://wa.me/?text=${encodeURIComponent(`📸 Estoy subiendo las fotos de ${ev.name}. Buscate y descargalas acá 👉 ${url}`)}`;
@@ -2214,13 +2262,18 @@ async function viewEvent(id) {
       const card = $('#ev-share-card'), sets = $('#ev-sets');
       if (card && sets) (n ? sets.before(card) : sets.after(card));
     };
-    const share = highlight => mountShareCard($('#ev-share-card'), { ev, set: mySet, uid: me, displayName: S.profile.displayName, multi: (ev.photographerUids || []).length > 1, highlight });
+    // Álbum privado: en vez de la tarjeta para compartir, el link y la clave (como en las entregas).
+    const share = highlight => {
+      if (!ev.private) return mountShareCard($('#ev-share-card'), { ev, set: mySet, uid: me, displayName: S.profile.displayName, multi: (ev.photographerUids || []).length > 1, highlight });
+      if (!$('#dv-access')) $('#ev-share-card').innerHTML = '<div class="card stack" id="dv-access"></div>';
+      drawDeliveryAccess(ev, canEdit);
+    };
     share(false);
     drawSteps();
     $('#ev-share').onclick = () => $('#ev-share-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
     // Al terminar una subida: festejo y tarjeta de compartir a la vista.
     window.onqmfUploadDone = ({ eventId, count }) => {
-      if (eventId === ev.id && ev.status !== 'published' && ev.publishMode === 'afterUpload' && ev.createdBy === me) publishAfterUpload(ev);
+      if (eventId === ev.id && !isLive(ev) && ev.publishMode === 'afterUpload' && ev.createdBy === me) publishAfterUpload(ev);
       if (eventId !== ev.id || !document.body.contains($('#ev-share-card'))) return;
       drawSteps(count); share(true);
       $('#ev-share-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2297,8 +2350,9 @@ async function publishAfterUpload(ev) {
   try {
     if (!await hasPrice(ev)) return toast('Terminó la subida, pero el álbum no tiene precio: cargalo y publicalo.', 'error');
     if (needsVerify()) return toast('Terminó la subida. Confirmá tu cuenta (mail) para que el álbum se publique.', 'error');
-    await updateDoc(doc(db, 'events', ev.id), { status: 'published', publishMode: null, publishAt: null, publishedAt: serverTimestamp(), updatedAt: serverTimestamp() });
-    ev.status = 'published'; ev.publishMode = null;
+    if (ev.private && !ev.deliverySlug) return toast('Terminó la subida. Elegí el link y la clave del álbum privado y publicalo.', 'error');
+    await updateDoc(doc(db, 'events', ev.id), { status: liveStatus(ev), publishMode: null, publishAt: null, publishedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    ev.status = liveStatus(ev); ev.publishMode = null;
     toast('🎉 Terminó la subida: el álbum ya está publicado');
     $('#ev-toggle') && ($('#ev-toggle').textContent = 'Despublicar');
     const pill = document.querySelector('#view .card .pill.accent, #view .card .pill.warn');
@@ -2441,13 +2495,14 @@ function drawDeliveryAccess(ev, canEdit, justSet = null) {
       <div class="row"><button class="btn primary" id="dv-save">${has ? 'Guardar cambios' : 'Guardar link y clave'}</button>${has ? '<button type="button" class="btn ghost" id="dv-cancel">Cancelar</button>' : ''}</div>
     </form>`;
   if (!has) {
-    box.innerHTML = `<h2 style="margin:0">🔒 Acceso de tu cliente</h2>
-      <p class="muted small" style="margin:0">Elegí el link y la clave. El álbum no aparece en el sitio ni en Google: solo entra quien tenga los dos.</p>
+    box.innerHTML = `<h2 style="margin:0">🔒 ${ev.private ? 'Acceso al álbum privado' : 'Acceso de tu cliente'}</h2>
+      <p class="muted small" style="margin:0">Elegí el link y la clave. El álbum no aparece en el sitio ni en Google: solo entra quien tenga los dos${ev.private ? ', y ahí ve las fotos y las compra' : ''}.</p>
       ${canEdit ? form() : '<p class="muted">Todavía no tiene link.</p>'}`;
   } else {
     const url = `https://${host}${ev.deliverySlug}`;
     const share = justSet?.pass ? `¡Hola! Ya están las fotos de ${ev.name} 📸\nEntrá acá: ${url}\nClave: ${justSet.pass}` : '';
-    box.innerHTML = `<h2 style="margin:0">🔒 Acceso de tu cliente</h2>
+    box.innerHTML = `<h2 style="margin:0">🔒 ${ev.private ? 'Acceso al álbum privado' : 'Acceso de tu cliente'}</h2>
+      ${ev.private && !isLive(ev) ? '<p class="notice warn small" style="margin:0">El álbum está en borrador: publicalo (🚀 Publicar ahora, arriba) para que el link funcione.</p>' : ''}
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
         <a href="${esc(url)}" target="_blank" rel="noopener" style="font-size:1.15rem;font-weight:700;word-break:break-all">${esc(url.replace('https://', ''))}</a>
         <button type="button" class="btn sm" id="dv-copy">Copiar link</button>
@@ -2455,7 +2510,7 @@ function drawDeliveryAccess(ev, canEdit, justSet = null) {
       ${justSet?.pass ? `<div class="notice ok small stack" style="margin:0;gap:6px"><span>✅ Listo. La clave es <strong style="font-size:1.05rem">${esc(justSet.pass)}</strong> — anotala: por seguridad no la vamos a poder mostrar de nuevo.</span>
         <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" id="dv-copy-all">📋 Copiar link y clave</button><a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(share)}">📲 Mandar por WhatsApp</a></div></div>`
         : '<p class="muted small" style="margin:0">La clave es la que pusiste. Si no la recordás, poné una nueva.</p>'}
-      <details class="stack"><summary><strong>🔗 Link directo</strong> <span class="muted small">— entra sin escribir la clave (para mandarle a los novios / la familia)</span></summary>
+      <details class="stack"><summary><strong>🔗 Link directo</strong> <span class="muted small">— entra sin escribir la clave (${ev.private ? 'para mandar a quien quieras' : 'para mandarle a los novios / la familia'})</span></summary>
         <p class="muted small" style="margin:6px 0">Cualquiera que tenga este link entra sin clave: mandáselo solo a tu cliente. Si cambiás la clave, deja de funcionar.</p>
         <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" id="dv-direct">Copiar link directo</button><button type="button" class="btn sm" id="dv-direct-wa">📲 Mandar por WhatsApp</button><button type="button" class="btn sm" id="dv-open">👁️ Ver como cliente</button></div>
       </details>
@@ -2503,7 +2558,7 @@ function drawDeliveryAccess(ev, canEdit, justSet = null) {
       try {
         const res = await apiPost(`/delivery/${ev.id}/access`, { slug, ...(pass ? { password: pass } : {}) });
         ev.deliverySlug = res.slug;
-        toast(pass ? 'Link y clave guardados' : 'Link guardado');
+        toast(ev.private && !isLive(ev) ? 'Link y clave guardados. Ahora publicá el álbum (🚀 Publicar ahora).' : pass ? 'Link y clave guardados' : 'Link guardado');
         drawDeliveryAccess(ev, canEdit, pass ? { pass } : null);
       } catch (err) { b.disabled = false; toast(errMsg(err), 'error'); }
     };
@@ -2679,7 +2734,7 @@ function renderSetEditor(ev, set, reload) {
         }
       }
       const newPrice = Math.round(Number($('#st-price').value) || 0);
-      if (!(newPrice > 0) && ev.status === 'published' && ev.kind === 'own' && ev.createdBy === S.user.uid) return toast('El álbum está publicado: necesita un precio por foto mayor a 0.', 'error');
+      if (!(newPrice > 0) && isLive(ev) && ev.kind === 'own' && ev.createdBy === S.user.uid) return toast('El álbum está publicado: necesita un precio por foto mayor a 0.', 'error');
       await updateDoc(doc(db, 'events', ev.id, 'sets', S.user.uid), {
         price: newPrice,
         packs: packs.get(),
@@ -4121,6 +4176,7 @@ async function viewAdminPlans() {
           <span class="hint" style="flex:1">Mientras dure, se cobra esta comisión en todos los planes (si es menor que la del plan) y se muestra en Soy fotógrafo. 0 = sin promo.</span>
         </div>
         <label class="check"><input type="checkbox" id="a-dlv" ${st.deliveriesEnabled ? 'checked' : ''}> <span>📦 Entregas privadas visibles para los fotógrafos <span class="muted small">(apagado: solo las ves vos y el sitio de prueba)</span></span></label>
+        <label class="check"><input type="checkbox" id="a-prv" ${st.privateAlbumsEnabled ? 'checked' : ''}> <span>🔒 Álbumes privados con venta (link + clave) para todos los fotógrafos</span></label>
         <label class="field" style="max-width:320px">Prueba gratis de Pro para fotógrafos nuevos (días)<input type="number" id="a-trial" min="0" max="90" step="1" value="${st.trialDays ?? 30}">
           <span class="hint">Se da al aprobar al fotógrafo, una sola vez. 0 = sin prueba. Rige con los planes nuevos.</span></label>
         <div class="row"><button type="button" class="btn sm" id="a-mpacc">💳 Ver la cuenta que cobra los planes</button><span class="small" id="a-mpacc-out"></span></div>
@@ -4162,7 +4218,7 @@ async function viewAdminPlans() {
     const b = e.submitter; if (b) b.disabled = true;
     try {
       await setDoc(doc(db, 'settings', 'platform'), {
-        ...readPlanCfg(), trialDays: Math.round(Number($('#a-trial').value) || 0), deliveriesEnabled: $('#a-dlv').checked,
+        ...readPlanCfg(), trialDays: Math.round(Number($('#a-trial').value) || 0), deliveriesEnabled: $('#a-dlv').checked, privateAlbumsEnabled: $('#a-prv').checked,
         promoFee: Number($('#a-promo-fee').value) || 0, promoUntil: $('#a-promo-until').value || '',
         updatedAt: serverTimestamp(),
       }, { merge: true });

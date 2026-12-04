@@ -28,7 +28,7 @@ async function target(env, ctx, kind, id) {
   let t = { ok: false };
   if (kind === 'event') {
     const ev = await adminGet(env, `events/${id}`);
-    if (ev && ev.status === 'published' && !ev.demo) t = { ok: true, uids: ev.photographerUids || [] };
+    if (ev && (ev.status === 'published' || ev.status === 'private') && !ev.demo) t = { ok: true, uids: ev.photographerUids || [] };
   } else {
     const u = await adminGet(env, `users/${id}`);
     if (u && u.status === 'approved' && !u.demo) t = { ok: true };

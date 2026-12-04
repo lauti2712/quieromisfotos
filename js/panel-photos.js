@@ -17,6 +17,9 @@ window.addEventListener('beforeunload', e => {
   if (activeUploader?.busy()) { e.preventDefault(); e.returnValue = ''; }
 });
 
+// Foto sacada de la venta: oculta (álbum público) u off (álbum privado, donde todas van hidden).
+const isOff = p => (p.priv ? !!p.off : !!p.hidden);
+
 export function uploadsInProgress() {
   return !!activeUploader?.busy();
 }
@@ -123,10 +126,10 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
   function draw() {
     $('#ph-count').textContent = `(${set.photoCount || 0} · ${fmtBytes(setBytes(set))})`;
     $('#ph-grid').innerHTML = photos.length ? photos.map(p => `
-      <label class="ph ${p.hidden && !dlv ? 'is-hidden' : ''} ${selected.has(p.id) ? 'sel' : ''}" data-id="${p.id}">
+      <label class="ph ${isOff(p) && !dlv ? 'is-hidden' : ''} ${selected.has(p.id) ? 'sel' : ''}" data-id="${p.id}">
         <img src="${esc(p.thumbUrl)}" alt="" loading="lazy">
         <input type="checkbox" ${selected.has(p.id) ? 'checked' : ''}>
-        <span class="ph-meta">${p.hidden && !dlv ? '<span class="pill warn">Oculta</span>' : ''}${subs.length ? `<span class="pill">${esc(subName(p.subalbumId))}</span>` : ''}${names && p.uploadedBy && p.uploadedBy !== uid ? `<span class="pill" title="La sacó">📷 ${esc(names[p.uploadedBy] || 'Ex miembro')}</span>` : ''}${p.price > 0 ? `<span class="pill accent" title="Precio especial, fuera de packs">💲 ${fmtMoney(p.price)}</span>` : p.noPack ? '<span class="pill accent">Fuera de packs</span>' : ''}${(p.bibs || []).length ? `<span class="pill ok" title="Dorsales">#${p.bibs.map(esc).join(' #')}</span>` : ''}</span>
+        <span class="ph-meta">${isOff(p) && !dlv ? '<span class="pill warn">Oculta</span>' : ''}${subs.length ? `<span class="pill">${esc(subName(p.subalbumId))}</span>` : ''}${names && p.uploadedBy && p.uploadedBy !== uid ? `<span class="pill" title="La sacó">📷 ${esc(names[p.uploadedBy] || 'Ex miembro')}</span>` : ''}${p.price > 0 ? `<span class="pill accent" title="Precio especial, fuera de packs">💲 ${fmtMoney(p.price)}</span>` : p.noPack ? '<span class="pill accent">Fuera de packs</span>' : ''}${(p.bibs || []).length ? `<span class="pill ok" title="Dorsales">#${p.bibs.map(esc).join(' #')}</span>` : ''}</span>
       </label>`).join('') : '<div class="empty" style="grid-column:1/-1">Todavía no subiste fotos a este evento.</div>';
     $$('#ph-grid .ph input').forEach(cb => cb.onchange = () => {
       const id = cb.closest('.ph').dataset.id;
@@ -210,8 +213,9 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
     };
     dlg.showModal();
   });
-  $('#ph-hide').onclick = () => bulkUpdate({ hidden: true }, 'Fotos ocultas');
-  $('#ph-show').onclick = () => bulkUpdate({ hidden: false }, 'Fotos visibles');
+  // Álbum privado: las fotos van siempre ocultas para la base; la que el fotógrafo saca de la venta lleva off.
+  $('#ph-hide').onclick = () => bulkUpdate(ev.private ? { off: true } : { hidden: true }, 'Fotos ocultas');
+  $('#ph-show').onclick = () => bulkUpdate(ev.private ? { off: false } : { hidden: false }, 'Fotos visibles');
   $('#ph-del').onclick = async () => {
     const ids = [...selected];
     if (!confirm(`¿Borrar ${ids.length} foto${ids.length > 1 ? 's' : ''}? Se eliminan también los originales.`)) return;
@@ -236,7 +240,7 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
         }
         for (const id of r.hidden || []) {
           const p = photos.find(x => x.id === id);
-          if (p) p.hidden = true;
+          if (p) { p.hidden = true; if (p.priv) p.off = true; }
           selected.delete(id);
           kept++;
         }

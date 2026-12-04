@@ -1,5 +1,6 @@
 // Galería pública de un evento: filtros por fotógrafo y sub-álbum, scroll infinito y visor.
 import { db, collection, getDocs, query, where, orderBy, limit, startAfter, Timestamp, getCountFromServer, doc, getDoc, SUPERADMIN_EMAIL } from './fb.js';
+import { prvToken } from './private-album.js';
 import { $, $$, esc, fmtMoney, toast, errMsg, todayIso, fmtDate, waLink } from './util.js';
 import { cart } from './cart.js';
 import { openViewer } from './viewer.js';
@@ -53,11 +54,16 @@ export function mountGallery(box, { ev, photographers, sets, initialUid = '', in
   // Búsqueda por selfie: algún álbum a la venta con la opción activada (la apaga el fotógrafo o el superadmin).
   const selfieOn = !ev.demo && withPhotos.some(p => sets.get(p.uid)?.selfie !== false && (sets.get(p.uid)?.facesPhotos || 0) > 0 && setForSale(sets.get(p.uid)));
   // Tocar una cara en el visor: álbumes con la selfie y "tocar una cara" activados. Los lugares de las caras se piden una vez.
+  // Álbum privado con venta: sus fotos van todas hidden (las lee quien entró con la clave) y las que sacó el fotógrafo
+  // llevan off. La búsqueda por caras manda el permiso de la clave.
+  const priv = ev.status === 'private';
+  const offSale = p => (priv ? !!p.off : !!p.hidden);
+  const faceHeaders = priv ? { 'X-Delivery-Token': prvToken(ev.id) } : {};
   const tapOn = !ev.demo && withPhotos.some(p => { const s = sets.get(p.uid); return s?.selfie !== false && s?.faceTap !== false && (s?.facesPhotos || 0) > 0 && setForSale(s); });
   let faceBoxes = null, faceBoxesLoading = null, viewerH = null;
   const loadFaceBoxes = () => {
     if (!tapOn || faceBoxes || faceBoxesLoading) return;
-    faceBoxesLoading = fetch(`${API_BASE}/faces/${ev.id}/boxes`).then(r => (r.ok ? r.json() : { boxes: {} })).catch(() => ({ boxes: {} }))
+    faceBoxesLoading = fetch(`${API_BASE}/faces/${ev.id}/boxes`, { headers: faceHeaders }).then(r => (r.ok ? r.json() : { boxes: {} })).catch(() => ({ boxes: {} }))
       .then(r => { faceBoxes = r.boxes || {}; window.dispatchEvent(new Event('qmf-viewer-redraw')); });
   };
   const cleanBib = v => { const n = (String(v || '').match(/\d{1,6}/) || [''])[0]; return n ? String(parseInt(n, 10)) : ''; };
@@ -202,7 +208,7 @@ export function mountGallery(box, { ev, photographers, sets, initialUid = '', in
     }
     state.loading = true;
     $('#g-more', box).innerHTML = '<div class="spinner" style="margin:6px auto"></div>';
-    const cons = [where('eventId', '==', ev.id), where('hidden', '==', false)];
+    const cons = [where('eventId', '==', ev.id), where('hidden', '==', priv)];
     if (state.bib) cons.push(where('bibs', 'array-contains', state.bib));
     else if (state.uid) cons.push(where('photographerUid', '==', state.uid));
     if (!state.bib && state.uid && state.sub) cons.push(where('subalbumId', '==', state.sub));
@@ -219,7 +225,7 @@ export function mountGallery(box, { ev, photographers, sets, initialUid = '', in
       state.cursor = snap.docs.at(-1) || state.cursor;
       state.done = snap.docs.length < PAGE;
       const seen = new Set(state.photos.map(p => p.id));
-      const fresh = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => byUid.has(p.photographerUid) && !seen.has(p.id));
+      const fresh = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => byUid.has(p.photographerUid) && !seen.has(p.id) && !(priv && p.off));
       const start = state.photos.length;
       if (!start && fresh[0] && onFirstPhoto) { onFirstPhoto(fresh[0]); onFirstPhoto = null; }
       if (state.noTime && fresh.length && !state.noTimeShown) {
@@ -489,7 +495,7 @@ export function mountGallery(box, { ev, photographers, sets, initialUid = '', in
   }
   // Álbumes viejos sin conteo: primera y última foto visibles (2 lecturas) y un conteo por hora. Máximo 48 chips.
   if (!counted) (async () => {
-    const base = [where('eventId', '==', ev.id), where('hidden', '==', false)];
+    const base = [where('eventId', '==', ev.id), where('hidden', '==', priv)];
     const [a, b] = await Promise.all([
       getDocs(query(collection(db, 'photos'), ...base, orderBy('takenAt'), limit(1))),
       getDocs(query(collection(db, 'photos'), ...base, orderBy('takenAt', 'desc'), limit(1))),
@@ -550,11 +556,11 @@ export function mountGallery(box, { ev, photographers, sets, initialUid = '', in
     if (btn.classList.contains('busy')) return;
     btn.classList.add('busy');
     try {
-      const res = await fetch(`${API_BASE}/faces/${ev.id}/tap`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p: p.id, i: k }) });
+      const res = await fetch(`${API_BASE}/faces/${ev.id}/tap`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...faceHeaders }, body: JSON.stringify({ p: p.id, i: k }) });
       const r = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(r.error || 'No se pudo buscar. Probá de nuevo.');
       const docs = await Promise.all((r.photos || []).map(x => getDoc(doc(db, 'photos', x.p)).then(s => (s.exists() ? { id: s.id, ...s.data() } : null)).catch(() => null)));
-      state.selfie = docs.filter(x => x && !x.hidden && x.eventId === ev.id && byUid.has(x.photographerUid));
+      state.selfie = docs.filter(x => x && !offSale(x) && x.eventId === ev.id && byUid.has(x.photographerUid));
       state.selfieD = null;
       state.faceFrom = true;
       Object.assign(state, { fav: false, bib: '', hour: 0 });
@@ -623,7 +629,7 @@ export function mountGallery(box, { ev, photographers, sets, initialUid = '', in
   if (initialPhoto) {
     getDoc(doc(db, 'photos', initialPhoto)).then(s => {
       const d = s.data();
-      if (s.exists() && d.eventId === ev.id && !d.hidden) openSingle({ id: s.id, ...d });
+      if (s.exists() && d.eventId === ev.id && !offSale(d)) openSingle({ id: s.id, ...d });
     }).catch(() => {});
   }
 
@@ -663,12 +669,12 @@ export function mountGallery(box, { ev, photographers, sets, initialUid = '', in
       const d = await selfieFace(bmp);
       bmp.close?.();
       if (!d) throw new Error('No encontramos una cara en la selfie. Probá de frente, con buena luz y sin anteojos de sol.');
-      const res = await fetch(`${API_BASE}/faces/${ev.id}/match`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ d: Array.from(d) }) });
+      const res = await fetch(`${API_BASE}/faces/${ev.id}/match`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...faceHeaders }, body: JSON.stringify({ d: Array.from(d) }) });
       const r = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(r.error || 'No se pudo buscar. Probá de nuevo.');
       // Las fotos encontradas, en el orden de parecido (las borradas u ocultas se saltean).
       const docs = await Promise.all((r.photos || []).map(x => getDoc(doc(db, 'photos', x.p)).then(s => (s.exists() ? { id: s.id, ...s.data() } : null)).catch(() => null)));
-      state.selfie = docs.filter(p => p && !p.hidden && p.eventId === ev.id && byUid.has(p.photographerUid));
+      state.selfie = docs.filter(p => p && !offSale(p) && p.eventId === ev.id && byUid.has(p.photographerUid));
       state.selfieD = Array.from(d);
       state.faceFrom = false;
       Object.assign(state, { fav: false, bib: '', hour: 0 });

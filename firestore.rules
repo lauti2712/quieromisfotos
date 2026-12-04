@@ -30,6 +30,11 @@ service cloud.firestore {
     function inTeamOf(owner) { return signedIn() && exists(teamPath(owner)) && uid() in get(teamPath(owner)).data.members; }
     function eventAfter(eid) { return getAfter(/databases/$(database)/documents/events/$(eid)).data; }
     function eventData(eid) { return get(/databases/$(database)/documents/events/$(eid)).data; }
+    // Álbum privado con venta: permiso que deja el Worker al ingresar la clave (privGrants/{uid}_{eid}, 30 días).
+    function hasGrant(eid) {
+      let g = /databases/$(database)/documents/privGrants/$(uid() + '_' + eid);
+      return signedIn() && exists(g) && get(g).data.exp > request.time;
+    }
     // ---------- configuración y etiquetas ----------
     match /settings/{id} {
       allow read: if true;
@@ -82,10 +87,16 @@ service cloud.firestore {
     // se programa su publicación; se ve solo con el link y la clave (los valida el Worker: deliveryAccess, sin reglas = cerrado).
     function deliveryOk(d) {
       return d.get('delivery', false) == false
-        || (d.get('status', 'draft') != 'published' && d.get('openToJoin', false) == false && d.get('publishMode', null) == null);
+        || (!(d.get('status', 'draft') in ['published', 'private']) && d.get('openToJoin', false) == false && d.get('publishMode', null) == null);
     }
+    // Álbum de venta a la vista: 'published' (público) o 'private' (con link y clave). private lo cambia solo el Worker.
+    function liveOk(d) {
+      return d.get('status', 'draft') != (d.get('private', false) == true ? 'published' : 'private');
+    }
+    function isLive(d) { return d.get('status', 'draft') in ['published', 'private']; }
     match /events/{eid} {
       allow read: if resource.data.status == 'published'
+        || (resource.data.status == 'private' && hasGrant(eid))
         || isSuper()
         || (signedIn() && uid() in resource.data.photographerUids)
         || (signedIn() && resource.data.createdBy == uid())
@@ -97,16 +108,20 @@ service cloud.firestore {
             && request.resource.data.kind == 'own'
             && request.resource.data.createdBy == uid()
             && request.resource.data.photographerUids == [uid()]
-            && !request.resource.data.keys().hasAny(['deliverySlug'])
+            && !request.resource.data.keys().hasAny(['deliverySlug', 'private'])
             && deliveryOk(request.resource.data)
+            && request.resource.data.get('status', 'draft') != 'private'
             && (request.resource.data.get('status', 'draft') != 'published' || verified()));
 
       allow update: if isSuper()
         // el creador de un evento propio edita sus datos (no la membresía)
         || (isApproved() && resource.data.kind == 'own' && resource.data.createdBy == uid()
-            && !changed().hasAny(['createdBy', 'kind', 'createdAt', 'photographerUids', 'delivery', 'deliverySlug'])
+            && !changed().hasAny(['createdBy', 'kind', 'createdAt', 'photographerUids', 'delivery', 'deliverySlug', 'private'])
             && deliveryOk(request.resource.data)
-            && (request.resource.data.get('status', 'draft') != 'published' || resource.data.get('status', 'draft') == 'published' || verified()))
+            && liveOk(request.resource.data)
+            // un álbum privado no se abre a otros fotógrafos
+            && (request.resource.data.get('private', false) == false || request.resource.data.get('openToJoin', false) == false)
+            && (!isLive(request.resource.data) || isLive(resource.data) || verified()))
         // sumarse a un evento abierto
         || (isApproved() && verified() && resource.data.openToJoin == true
             && changed().hasOnly(['photographerUids'])
@@ -144,15 +159,19 @@ service cloud.firestore {
     // ---------- fotos (originalKey no se guarda: se deriva como e/{eventId}/{uid}/{photoId})
     match /photos/{pid} {
       allow read: if resource.data.hidden == false
+        // álbum privado con venta: sus fotos van todas hidden; las ve quien entró con la clave
+        || (resource.data.hidden == true && hasGrant(resource.data.eventId))
         || (signedIn() && resource.data.photographerUid == uid())
         || (signedIn() && resource.data.get('uploadedBy', '') == uid())
         || isSuper();
       // Las crea y las borra el Worker (registra la subida y no deja borrar fotos vendidas).
       allow create: if isSuper();
       allow update: if isSuper()
-        || (signedIn() && (resource.data.photographerUid == uid() || resource.data.get('uploadedBy', '') == uid()) && changed().hasOnly(['subalbumId', 'hidden', 'bibs'])
-            // las fotos de una entrega privada quedan siempre ocultas (no se pueden leer públicamente)
-            && (resource.data.get('delivery', false) == false || request.resource.data.hidden == true)
+        || (signedIn() && (resource.data.photographerUid == uid() || resource.data.get('uploadedBy', '') == uid()) && changed().hasOnly(['subalbumId', 'hidden', 'bibs', 'off'])
+            // las fotos de una entrega o de un álbum privado quedan siempre ocultas (no se pueden leer públicamente);
+            // en el privado, el fotógrafo saca una foto de la venta con off
+            && ((resource.data.get('delivery', false) == false && resource.data.get('priv', false) == false) || request.resource.data.hidden == true)
+            && (!changed().hasAny(['off']) || (resource.data.get('priv', false) == true && request.resource.data.off is bool))
             && (!changed().hasAny(['bibs']) || (request.resource.data.bibs is list && request.resource.data.bibs.size() <= 20)))
         // Precio especial por foto: solo el dueño del álbum (no los colaboradores).
         || (signedIn() && resource.data.photographerUid == uid() && changed().hasOnly(['price', 'noPack'])

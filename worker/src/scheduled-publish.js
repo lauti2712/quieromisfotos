@@ -13,7 +13,7 @@ export async function publishScheduled(env) {
     if (e.delivery) { await adminUpdate(env, `events/${e.id}`, { publishMode: null, publishAt: null }); continue; } // entrega privada: nunca se publica
     // Sin precio no se publica: queda en borrador (el panel avisa que falta el precio).
     if (e.kind === 'own' && !(sets[i]?.price > 0)) { await adminUpdate(env, `events/${e.id}`, { publishMode: 'draft', publishAt: null }); continue; }
-    await adminUpdate(env, `events/${e.id}`, { status: 'published', publishMode: null, publishAt: null, publishedAt: new Date(now), updatedAt: new Date(now) });
+    await adminUpdate(env, `events/${e.id}`, { status: e.private ? 'private' : 'published', publishMode: null, publishAt: null, publishedAt: new Date(now), updatedAt: new Date(now) });
     n++;
   }
   return n;

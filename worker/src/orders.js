@@ -22,6 +22,9 @@ const LINK_TTL = 15 * 60;
 
 const newId = () => crypto.randomUUID().replace(/-/g, '').slice(0, 20);
 
+// Foto que no se vende: oculta por el fotógrafo. En un álbum privado todas van ocultas (hidden) y la que sacó él lleva off.
+const offSale = p => (p.priv ? !!p.off : !!p.hidden);
+
 // ------------------------------------------------------------------ POST /checkout
 export async function checkout(req, env) {
   const claims = await requireUser(req, env);
@@ -42,7 +45,12 @@ export async function checkout(req, env) {
   const [ev, set, ph, settings] = await adminGetMany(env, [
     `events/${eventId}`, `events/${eventId}/sets/${photographerUid}`, `users/${photographerUid}`, 'settings/platform',
   ]);
-  if (!ev || ev.status !== 'published' || !(ev.photographerUids || []).includes(photographerUid)) throw httpError(404, 'El evento no está disponible');
+  if (!ev || !(ev.photographerUids || []).includes(photographerUid)) throw httpError(404, 'El evento no está disponible');
+  // Álbum privado con venta: solo con el permiso que deja la clave del álbum (privGrants, 30 días).
+  if (ev.status === 'private') {
+    const g = await adminGet(env, `privGrants/${claims.sub}_${eventId}`).catch(() => null);
+    if (!(g?.exp?.getTime?.() > Date.now())) throw httpError(403, 'Volvé a entrar al álbum con su link y la clave.');
+  } else if (ev.status !== 'published') throw httpError(404, 'El evento no está disponible');
   if (ev.demo) throw httpError(409, 'Es un evento de ejemplo: no se puede comprar');
   if (!set || !(set.price > 0)) throw httpError(409, 'Este fotógrafo todavía no definió precios');
   const until = setAvailableUntil(set);
@@ -50,7 +58,7 @@ export async function checkout(req, env) {
   if (!ph || ph.status !== 'approved' || !ph.mpConnected) throw httpError(409, 'El fotógrafo todavía no puede recibir pagos');
 
   const photos = await adminGetMany(env, ids.map(id => `photos/${id}`));
-  const bad = photos.findIndex(p => !p || p.eventId !== eventId || p.photographerUid !== photographerUid || p.hidden || p.originalDeleted);
+  const bad = photos.findIndex(p => !p || p.eventId !== eventId || p.photographerUid !== photographerUid || offSale(p) || p.originalDeleted);
   if (bad >= 0) throw httpError(409, 'Alguna foto del carrito ya no está disponible. Quitala y probá de nuevo.');
 
   // Por transferencia no hay comisión de Mercado Pago: la tasa de servicio es solo la de la plataforma.
@@ -235,7 +243,7 @@ export async function retryCheckout(req, env, orderId) {
   const until = setAvailableUntil(set);
   if (!set || set.originalsDeleted || (until && until < Date.now())) throw httpError(409, 'Las fotos de este evento ya no están disponibles para compra');
   if (!ph?.mpConnected) throw httpError(409, 'El fotógrafo todavía no puede recibir pagos');
-  if (photos.some(p => !p || p.hidden || p.originalDeleted)) throw httpError(409, 'Alguna foto de este pedido ya no está disponible. Armá el carrito de nuevo.');
+  if (photos.some(p => !p || offSale(p) || p.originalDeleted)) throw httpError(409, 'Alguna foto de este pedido ya no está disponible. Armá el carrito de nuevo.');
   const priv = await adminGet(env, `orderPrivate/${orderId}`).catch(() => null);
   const pref = await createPreference(req, env, orderId, order, claims.email || priv?.buyerEmail || '', (order.mpPreferenceAttempt || 0) + 1);
   if (order.status === 'rejected') await adminUpdate(env, `orders/${orderId}`, { status: 'pending' });

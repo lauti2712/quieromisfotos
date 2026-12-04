@@ -438,3 +438,53 @@ test('entregas privadas: nunca se publican ni se abren, el link lo pone el Worke
   await assertFails(getDoc(doc(user('ana'), 'deliveryAccess/ana-y-pablo')));
   await assertFails(getDoc(doc(as(), 'deliveryAccess/ana-y-pablo')));
 });
+
+test('álbum privado con venta: lo ve y lo lista solo quien tiene permiso (privGrants), el privado lo pone el Worker', async () => {
+  const future = new Date(Date.now() + 86400_000), past = new Date(Date.now() - 1000);
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'events/prv'), { name: 'Colegio', status: 'private', private: true, kind: 'own', createdBy: 'ana', photographerUids: ['ana'], openToJoin: false, date: '2026-10-01' });
+    await setDoc(doc(db, 'events/prv/sets/ana'), { price: 100, photoCount: 2 });
+    await setDoc(doc(db, 'photos/pp1'), { eventId: 'prv', photographerUid: 'ana', hidden: true, priv: true, takenAt: new Date() });
+    await setDoc(doc(db, 'photos/pp2'), { eventId: 'prv', photographerUid: 'ana', hidden: true, priv: true, off: true, takenAt: new Date() });
+    await setDoc(doc(db, 'privGrants/cli_prv'), { uid: 'cli', eid: 'prv', exp: future });
+    await setDoc(doc(db, 'privGrants/old_prv'), { uid: 'old', eid: 'prv', exp: past });
+  });
+  const photosQ = db => query(collection(db, 'photos'), where('eventId', '==', 'prv'), where('hidden', '==', true));
+  // sin permiso: ni el evento ni las fotos; tampoco aparece en las listas públicas
+  await assertFails(getDoc(doc(as(), 'events/prv')));
+  await assertFails(getDoc(doc(user('beto'), 'events/prv')));
+  await assertFails(getDoc(doc(user('old'), 'events/prv')));
+  await assertFails(getDocs(photosQ(user('beto'))));
+  await assertFails(getDocs(photosQ(user('old'))));
+  const pub = await getDocs(query(collection(as(), 'events'), where('status', '==', 'published')));
+  if (pub.docs.some(d => d.id === 'prv')) throw new Error('el privado no tiene que salir en la lista pública');
+  // con permiso vigente: evento y fotos (consulta de la galería)
+  await assertSucceeds(getDoc(doc(user('cli'), 'events/prv')));
+  await assertSucceeds(getDocs(photosQ(user('cli'))));
+  await assertSucceeds(getDoc(doc(user('cli'), 'photos/pp1')));
+  // un permiso de otro álbum no sirve para fotos ocultas de un álbum público
+  await env.withSecurityRulesDisabled(async ctx => setDoc(doc(ctx.firestore(), 'photos/hid'), { eventId: 'pub', photographerUid: 'ana', hidden: true }));
+  await assertFails(getDoc(doc(user('cli'), 'photos/hid')));
+  // los permisos los escribe solo el Worker
+  await assertFails(setDoc(doc(user('beto'), 'privGrants/beto_prv'), { uid: 'beto', eid: 'prv', exp: future }));
+  await assertFails(getDoc(doc(user('cli'), 'privGrants/cli_prv')));
+  // el fotógrafo: no lo hace público ni le saca el privado; publica/despublica con el estado que corresponde
+  await assertFails(updateDoc(doc(user('ana'), 'events/prv'), { status: 'published' }));
+  await assertFails(updateDoc(doc(user('ana'), 'events/prv'), { private: false }));
+  await assertFails(updateDoc(doc(user('ana'), 'events/prv'), { openToJoin: true }));
+  await assertSucceeds(updateDoc(doc(user('ana'), 'events/prv'), { status: 'draft' }));
+  await assertSucceeds(updateDoc(doc(user('ana'), 'events/prv'), { status: 'private' }));
+  // un álbum público no se marca privado desde el navegador ni se crea privado
+  await assertFails(updateDoc(doc(user('ana'), 'events/closed'), { status: 'private' }));
+  await assertFails(updateDoc(doc(user('ana'), 'events/closed'), { private: true }));
+  await assertFails(setDoc(doc(user('ana'), 'events/nuevo'), { name: 'N', status: 'draft', private: true, kind: 'own', createdBy: 'ana', photographerUids: ['ana'], openToJoin: false, date: '2026-10-01' }));
+  await assertFails(setDoc(doc(user('ana'), 'events/nuevo2'), { name: 'N', status: 'private', kind: 'own', createdBy: 'ana', photographerUids: ['ana'], openToJoin: false, date: '2026-10-01' }));
+  // fotos: siguen ocultas para la base; el fotógrafo las saca o vuelve a poner en venta con off
+  await assertFails(updateDoc(doc(user('ana'), 'photos/pp1'), { hidden: false }));
+  await assertSucceeds(updateDoc(doc(user('ana'), 'photos/pp1'), { off: true }));
+  await assertSucceeds(updateDoc(doc(user('ana'), 'photos/pp2'), { off: false }));
+  await assertFails(updateDoc(doc(user('ana'), 'photos/pp1'), { priv: false }));
+  await env.withSecurityRulesDisabled(async ctx => setDoc(doc(ctx.firestore(), 'photos/pubp'), { eventId: 'pub', photographerUid: 'ana', hidden: false }));
+  await assertFails(updateDoc(doc(user('ana'), 'photos/pubp'), { off: true }));
+});
