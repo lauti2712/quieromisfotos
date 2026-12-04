@@ -73,20 +73,21 @@ export async function mailTest(req, env, claims) {
 // el envío real queda registrado en broadcasts/{key} y no se puede repetir.
 //   POST /admin/mail/news {test?}
 const NEWS = {
-  key: 'novedades-2026-11-caras-marca-tasa',
-  subject: 'Tocá una cara y aparecen todas sus fotos, y más novedades 📸',
+  key: 'novedades-2026-12-planes-privados-entregas',
+  subject: 'Planes nuevos con menos comisión, álbumes privados y entregas a tus clientes 📸',
   items: [
-    ['👆 Tocá una cara y aparecen todas sus fotos', 'En la foto ampliada, tu cliente toca la cara de alguien y ve todas las fotos del evento donde aparece esa persona: el papá encuentra a su hijo en segundos y compra más. Se prepara sola al subir. Para álbumes que subiste antes, entrá al álbum y tocá <strong>"Prepararlas ahora"</strong>. Si es un evento con chicos (escolar, infantil), te recomendamos apagarla en la configuración de ese álbum.'],
-    ['🛡️ Marca de agua más fuerte y a tu gusto', 'Ahora va tu nombre o tu logo en 3 a 5 sellos, una malla fina y un sello sobre la persona que complican mucho borrarla con IA, y un código en cada foto. Si alguien intenta guardar una foto, le aparece un aviso con el botón para comprarla. Elegí tu logo y la intensidad en <strong>⚙️ Precios y marca</strong>, y el nivel de protección en cada álbum.'],
-    ['💸 Vos elegís quién paga la tasa de servicio', 'En los precios de cada álbum elegí si la tasa (nuestra comisión más la de Mercado Pago) la pagás vos, mitad y mitad, o el comprador.'],
-    ['📅 Publicá cuando quieras', 'Al crear un álbum elegí: publicarlo ahora, apenas termine la subida, en una fecha y hora, o dejarlo como borrador. Arriba de cada álbum tenés <strong>🚀 Publicar ahora</strong> y <strong>📅 Programar</strong>.'],
-    ['📦 Cerrá el álbum y mirá sus visitas', 'Cuando terminás de vender, cerrá el álbum: liberás el lugar y queda en tu historial con 10 fotos de muestra. Además, al lado del nombre de cada álbum ves cuánta gente lo visitó.'],
+    ['💾 Planes nuevos: ahora por espacio y con menos comisión', '<strong>Gratis</strong>: 3 GB y 6% de comisión. <strong>Pro</strong> ($6.900/mes): 10 GB, 4% y tu web tunombre.quieromisfotos.com.ar. <strong>Premium</strong> ($15.900/mes): 30 GB, 3%, entregas privadas y dominio propio opcional. Ya no contamos fotos: contamos GB, y el espacio se libera solo cuando vence el álbum. Cada álbum queda a la venta 7 días desde que lo publicás (es cuando se hacen el 99,5% de las compras). Si ya tenías un plan pago, no pagás más que antes.'],
+    ['🔒 Álbumes privados, en todos los planes', 'Al crear o editar un álbum elegí <strong>🌐 Público</strong> o <strong>🔒 Privado</strong>. El privado no aparece en el sitio ni en Google: tus clientes entran con el link y una clave que vos elegís, y compran igual que siempre. Ideal para colegios, cumpleaños y eventos cerrados.'],
+    ['📦 Entregas privadas (plan Premium)', 'Para los trabajos que ya cobraste por tu cuenta (casamientos, 15, books): en <strong>Mis álbumes</strong> tocá <strong>📦 Entrega privada</strong>, subí las fotos y mandale a tu cliente el link con su clave. Las ve sin marca de agua, se busca con una selfie y descarga una o <strong>todas juntas</strong> en calidad original. Hasta 10 entregas activas de 4.000 fotos cada una, por 12 meses.'],
+    ['🛒 Menos compras perdidas', 'Cada comprador recibe un mail con el link a sus fotos (abre sin crear cuenta) y, si deja el carrito sin terminar, le mandamos un recordatorio.'],
   ],
+  recap: ['👆 Tocá una cara y aparecen todas sus fotos', '🛡️ Marca de agua más fuerte, con tu logo', '💸 Vos elegís quién paga la tasa de servicio', '📅 Publicá ahora o programá día y hora', '👁️ Visitas de cada álbum'],
 };
 const newsHtml = (env, name) => mailLayout({
   title: `¡Hola${name ? ' ' + name.split(' ')[0] : ''}!`,
-  intro: 'Sumamos herramientas a Quiero Mis Fotos. Ya están funcionando en tu panel:' +
-    NEWS.items.map(([h, t]) => `<br><br><strong style="color:#15181e">${esc(h)}</strong><br>${t}`).join(''),
+  intro: 'Sumamos cambios a Quiero Mis Fotos. Ya están funcionando en tu panel:' +
+    NEWS.items.map(([h, t]) => `<br><br><strong style="color:#15181e">${esc(h)}</strong><br>${t}`).join('') +
+    (NEWS.recap?.length ? `<br><br><strong style="color:#15181e">Por si te lo perdiste</strong><br>${NEWS.recap.map(esc).join('<br>')}` : ''),
   cta: { label: 'Entrar a mi panel', url: env.PANEL_URL || 'https://quieromisfotos.com.ar/panel.html' },
   foot: '¿Dudas? Escribinos por WhatsApp desde el botón verde del panel, o respondé este mail.<br>El equipo de Quiero Mis Fotos',
 });
