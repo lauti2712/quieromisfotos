@@ -1638,7 +1638,7 @@ async function viewMyEvents() {
       : `<div class="card"><div class="empty">Todavía no estás en ningún evento.<br>Creá uno nuevo o sumate a un evento general.</div></div>`}`;
   $('#new').onclick = () => eventDialog(null);
   $('#new-dlv')?.addEventListener('click', () => (myRules().deliveries > 0 ? eventDialog(null, null, { delivery: true })
-    : toast('Las entregas privadas están en los planes pagos (desde Pro).', 'error')));
+    : toast('Las entregas privadas están en el plan Premium.', 'error')));
   $('#join').onclick = joinDialog;
   $$('[data-share]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); shareEvent(evs.find(x => x.id === b.dataset.share)); });
 }
@@ -1889,7 +1889,7 @@ function eventDialog(ev, onSaved, opts = {}) {
   const dlg = openDialog(isNew ? (general ? 'Nuevo evento general' : opts.upcoming ? 'Tu próximo evento' : opts.delivery ? 'Nueva entrega privada' : 'Nuevo álbum') : ev.delivery ? 'Editar entrega' : 'Editar evento', `
     ${kindPick ? `<div class="field"><span>¿Para qué es?</span>
       <label class="check"><input type="radio" name="ev-kind" value="sale" ${opts.delivery ? '' : 'checked'}> <span>📸 <strong>Para vender</strong> <span class="muted small">— público, con marca de agua (deportes, eventos abiertos)</span></span></label>
-      <label class="check"><input type="radio" name="ev-kind" value="delivery" ${opts.delivery && canDeliver ? 'checked' : ''} ${canDeliver ? '' : 'disabled'}> <span>📦 <strong>Entrega privada a mi cliente</strong> <span class="muted small">— un trabajo que ya cobraste (casamiento, 15, bautismo…): sin marca de agua, con link y clave, no aparece en el sitio</span>${canDeliver ? '' : ' <a class="pill" href="#/web" data-close>🔒 En planes pagos</a>'}</span></label>
+      <label class="check"><input type="radio" name="ev-kind" value="delivery" ${opts.delivery && canDeliver ? 'checked' : ''} ${canDeliver ? '' : 'disabled'}> <span>📦 <strong>Entrega privada a mi cliente</strong> <span class="muted small">— un trabajo que ya cobraste (casamiento, 15, bautismo…): sin marca de agua, con link y clave, no aparece en el sitio</span>${canDeliver ? '' : ' <a class="pill" href="#/web" data-close>🔒 En el plan Premium</a>'}</span></label>
     </div>` : ''}
     <label class="field">Nombre<input type="text" id="ev-name" required maxlength="100" value="${esc(ev.name)}" placeholder="Ej: Talleres vs Empalme — 5ta división">
       <span class="hint sale-only">🔎 Escribí bien los nombres de los equipos, el torneo o la carrera: con ese nombre el álbum aparece en Google y más gente lo encuentra.</span>

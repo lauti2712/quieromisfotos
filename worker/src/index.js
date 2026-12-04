@@ -69,7 +69,7 @@ import { igPostedRequest } from './instagram.js';
 import { waVerify, waWebhook, orderWaLink, orderShortRedirect } from './whatsapp.js';
 import { remindPending } from './reminders.js';
 import { resendPurchaseMail } from './purchase-mail.js';
-import { setAccess, getDirect, deleteDelivery, deliveryInfo, deliveryLogin, deliveryEnter, deliveryPhotos, deliveryOriginal, deliveryRedirect, setVisibility } from './delivery.js';
+import { setAccess, getDirect, deleteDelivery, deliveryInfo, deliveryLogin, deliveryEnter, deliveryPhotos, deliveryOriginal, deliveryOriginals, deliveryRedirect, setVisibility } from './delivery.js';
 import { createLoginLink, useLoginLink, resetPasswordLink } from './loginlink.js';
 import { claimOrders, convertGuests } from './guests.js';
 import { statsHit } from './stats.js';
@@ -283,6 +283,7 @@ async function route(req, env, ctx) {
     if (m === 'POST' && parts[2] === 'enter' && parts.length === 3) return deliveryEnter(req, env, slug);
     if (m === 'GET' && parts[2] === 'photos' && parts.length === 3) return deliveryPhotos(req, env, slug);
     if (m === 'POST' && parts[2] === 'original' && parts.length === 4) return deliveryOriginal(req, env, slug, parts[3]);
+    if (m === 'POST' && parts[2] === 'originals' && parts.length === 3) return deliveryOriginals(req, env, slug);
   }
   if (m === 'GET' && parts[0] === 'dl' && parts.length === 2) return download(req, env, parts[1]);
   if (m === 'POST' && parts[0] === 'review' && parts[1] === 'original' && ID_RE.test(parts[2] || '')) return reviewOriginal(req, env, parts[2]);
@@ -328,7 +329,7 @@ async function uploadSession(req, env) {
         const fromStaging = /^https:\/\/prueba\.quieromisfotos\.com\.ar$/.test(req.headers.get('Origin') || '');
         if (!stP.deliveriesEnabled && !fromStaging) throw httpError(403, 'Las entregas privadas todavía no están disponibles.');
         const r = rulesFor(user, stP);
-        if (!(r.deliveries > 0)) throw httpError(403, 'Las entregas privadas están en los planes pagos. Pasate a un plan para subir fotos.');
+        if (!(r.deliveries > 0)) throw httpError(403, 'Las entregas privadas están en el plan Premium. Pasate a Premium para subir fotos.');
         const evs = await adminQuery(env, 'events', { filters: [['photographerUids', 'array-contains', uid]], limit: 300 });
         const others = evs.filter(e => e.id !== eid && e.delivery);
         const sets = others.length ? await adminGetMany(env, others.map(e => `events/${e.id}/sets/${uid}`)) : [];

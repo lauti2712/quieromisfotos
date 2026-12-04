@@ -21,14 +21,13 @@ test('link: se normaliza (tildes, espacios, mayúsculas) y tiene que tener 3 a 4
   assert.ok(!SLUG_RE.test('x'.repeat(41)));
 });
 
-test('topes por plan: Gratis no tiene entregas; los pagos sí, configurables desde Plataforma', () => {
-  assert.equal(planSpec('free', {}).deliveries, 0);
-  assert.deepEqual(['lite', 'web', 'webdomain', 'empresa'].map(id => planSpec(id, {}).deliveries), [2, 5, 10, 20]);
-  assert.equal(planSpec('web', {}).deliveryPhotos, 2500);
-  assert.equal(deliveryDays(planSpec('web', {})), 180);
-  assert.equal(planSpec('lite', { liteDeliveries: 4, liteDeliveryMonths: 2 }).deliveries, 4);
-  assert.equal(deliveryDays(planSpec('lite', { liteDeliveryMonths: 2 })), 60);
-  assert.ok(planFeatures('web', { deliveriesEnabled: true }).some(f => f.startsWith('Entregas privadas')));
-  assert.ok(!planFeatures('web', {}).some(f => f.startsWith('Entregas privadas'))); // apagadas en Plataforma: no se ofrecen
-  assert.ok(!planFeatures('free', {}).some(f => f.startsWith('Entregas privadas')));
+test('topes por plan: solo Premium (y Empresas viejo) tiene entregas, configurables desde Plataforma', () => {
+  assert.deepEqual(['free', 'lite', 'web', 'webdomain', 'empresa'].map(id => planSpec(id, {}).deliveries), [0, 0, 0, 10, 20]);
+  assert.equal(planSpec('webdomain', {}).deliveryPhotos, 4000);
+  assert.equal(deliveryDays(planSpec('webdomain', {})), 360);
+  assert.equal(planSpec('web', { webDeliveries: 2, webDeliveryMonths: 3 }).deliveries, 2); // Plataforma manda
+  assert.equal(deliveryDays(planSpec('web', { webDeliveries: 2, webDeliveryMonths: 3 })), 90);
+  assert.ok(planFeatures('webdomain', { deliveriesEnabled: true }).some(f => f.startsWith('Entregas privadas')));
+  assert.ok(!planFeatures('web', { deliveriesEnabled: true }).some(f => f.startsWith('Entregas privadas')));
+  assert.ok(!planFeatures('webdomain', {}).some(f => f.startsWith('Entregas privadas'))); // apagadas en Plataforma: no se ofrecen
 });

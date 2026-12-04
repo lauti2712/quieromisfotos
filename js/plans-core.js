@@ -46,7 +46,8 @@ const PLAN_PREFIX = { free: 'free', lite: 'lite', web: 'web', webdomain: 'webDom
 const STORAGE_GB = { free: 3, lite: 10, web: 10, webdomain: 30, empresa: 30 };
 // Entregas privadas (álbumes para entregar trabajos ya cobrados, sin venta): [activas a la vez, fotos por entrega, meses].
 // Se editan en Plataforma: {prefijo}Deliveries, {prefijo}DeliveryPhotos, {prefijo}DeliveryMonths. 0 entregas = el plan no las tiene.
-const DELIVERY = { free: [0, 0, 0], lite: [2, 1000, 3], web: [5, 2500, 6], webdomain: [10, 4000, 12], empresa: [20, 5000, 12] };
+// Desde dic-2026 solo en Premium (y Empresas, que ya no se ofrece).
+const DELIVERY = { free: [0, 0, 0], lite: [0, 0, 0], web: [0, 0, 0], webdomain: [10, 4000, 12], empresa: [20, 5000, 12] };
 function basePlanSpec(planId, st) {
   st = st || {};
   const id = PLAN_PREFIX[planId] ? planId : 'free', px = PLAN_PREFIX[id];
