@@ -732,13 +732,11 @@ function drawTabbar(key) {
 }
 
 // Novedades para los fotógrafos en Inicio, hasta que la cierra (por dispositivo) o vence.
-const NEWS = { id: '2026-11-caras-marca-tasa', until: '2026-12-31', items: [
-  ['👆', 'Tocá una cara y aparecen todas sus fotos', 'En la foto ampliada, el comprador toca la cara de alguien y ve todas las fotos del evento donde aparece. Se apaga por álbum, en la configuración del álbum (apagalo en eventos con chicos). Para álbumes viejos, tocá <strong>Prepararlas ahora</strong>.'],
-  ['🛡️', 'Marca de agua más fuerte y a tu gusto', 'Tu nombre o tu logo en 3 a 5 sellos, una malla fina y un sello sobre la persona que complican borrarla con IA, y un código por foto. Elegí logo e intensidad en <strong>⚙️ Precios y marca</strong> y el nivel de protección en cada álbum.'],
-  ['💸', 'Vos elegís quién paga la tasa de servicio', 'La pagás vos, mitad y mitad, o el comprador. Lo elegís en <strong>Precios</strong> de cada álbum.'],
-  ['📅', 'Programá cuándo se publica', 'Ahora, al terminar de subir las fotos, en una fecha y hora, o borrador. Arriba de cada álbum tenés <strong>🚀 Publicar ahora</strong> y <strong>📅 Programar</strong>.'],
-  ['📦', 'Cerrá un álbum cuando termines de vender', 'Liberás el lugar para otro y queda en tu historial con 10 fotos de muestra.'],
-  ['👁️', 'Visitas de cada álbum', 'Mirá cuánta gente entró a cada álbum, al lado del nombre y en <strong>Mis álbumes</strong>.'],
+const NEWS = { id: '2026-12-planes-privados-entregas', until: '2027-01-15', items: [
+  ['💾', 'Planes nuevos: por espacio y con menos comisión', 'Gratis 3 GB y 6% · Pro $6.900/mes, 10 GB y 4% · Premium $15.900/mes, 30 GB y 3%. El espacio se libera solo cuando vence el álbum. Si ya tenías un plan pago, no pagás más que antes. Mirá todo en <strong>⭐ Tu plan</strong>.'],
+  ['🔒', 'Álbumes privados, en todos los planes', 'Al crear o editar un álbum elegí <strong>Público</strong> o <strong>Privado</strong>: el privado no aparece en el sitio ni en Google, tus clientes entran con link y clave y compran igual.'],
+  ['📦', 'Entregas privadas (Premium)', 'Para trabajos que ya cobraste: tocá <strong>📦 Entrega privada</strong> en Mis álbumes. Tu cliente ve las fotos sin marca, se busca con una selfie y descarga una o todas en calidad original.'],
+  ['🛒', 'Menos compras perdidas', 'El comprador recibe un mail con sus fotos (sin crear cuenta) y un recordatorio si deja el carrito sin terminar.'],
 ] };
 function newsCardHtml() {
   let seen = false;
