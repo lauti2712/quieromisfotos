@@ -12,6 +12,7 @@
 //   POST /a/{slug}/login          público {password}                  -> { token, exp }  (30 días en ese dispositivo)
 //   GET  /a/{slug}/photos?after=  X-Delivery-Token                    -> { album, photos, next }
 //   POST /a/{slug}/original/{pid} X-Delivery-Token                    -> { url }  (link al original, 15 min)
+//   POST /a/{slug}/originals      X-Delivery-Token {ids}  (hasta 200) -> { files: [{ id, url, name }] }  ("Descargar todas")
 //
 // Álbum privado con venta (events.private == true, status 'private' cuando está a la venta): usa el mismo link + clave, pero
 // en vez de ver las fotos acá, el cliente entra a la galería de siempre (con carrito). Al ingresar la clave, /a/{slug}/enter
@@ -290,10 +291,10 @@ export async function deliveryPhotos(req, env, slug) {
   const rows = await adminQuery(env, 'photos', {
     filters: [['eventId', '==', acc.eventId], ['photographerUid', '==', acc.uid]],
     orderBy: [['takenAt', 'asc'], ['__name__', 'asc']], limit: PAGE,
-    select: ['thumbUrl', 'previewUrl', 'width', 'height', 'takenAt', 'delivery'],
+    select: ['thumbUrl', 'previewUrl', 'width', 'height', 'takenAt', 'delivery', 'bytes', 'fileName'],
     ...(m ? { startAfter: [new Date(Number(m[1])), `photos/${m[2]}`] } : {}),
   });
-  const photos = rows.filter(p => p.delivery).map(p => ({ id: p.id, t: p.thumbUrl, u: p.previewUrl, w: p.width, h: p.height, at: p.takenAt?.getTime?.() || 0 }));
+  const photos = rows.filter(p => p.delivery).map(p => ({ id: p.id, t: p.thumbUrl, u: p.previewUrl, w: p.width, h: p.height, at: p.takenAt?.getTime?.() || 0, b: p.bytes || 0, n: String(p.fileName || '').slice(0, 80) }));
   const last = rows.at(-1);
   return json({
     ...(m ? {} : { album: { ...albumInfo(ev, set, user, until), coverUrl: ev.coverUrl || ev.autoCoverUrl || '', selfie: st?.selfieEnabled !== false && set?.selfie !== false && (set?.facesPhotos || 0) > 0, eventId: acc.eventId } }),
@@ -312,6 +313,26 @@ export async function deliveryOriginal(req, env, slug, pid) {
   const f = String(p.fileName || '').replace(/[^\w.\- ]+/g, '').slice(0, 80);
   const token = await signToken({ typ: 'dl', o: `dv${acc.eventId}`, e: acc.eventId, u: acc.uid, p: pid, n: 1, ...(f ? { f } : {}), exp }, env.UPLOAD_SECRET);
   return json({ url: `${apiUrl(env, req)}/dl/${token}` });
+}
+
+// "Descargar todas": links a los originales de muchas fotos juntas (el navegador las junta en ZIP por partes).
+const MAX_BATCH = 200;
+export async function deliveryOriginals(req, env, slug) {
+  const acc = await deliveryGate(req, env, slug);
+  const { ids } = await req.json().catch(() => ({}));
+  const list = [...new Set(Array.isArray(ids) ? ids : [])].filter(id => ID_RE.test(id));
+  if (!list.length || list.length > MAX_BATCH) throw httpError(400, 'Pedido inválido');
+  const [{ state }, photos] = await Promise.all([stateOf(env, acc), adminGetMany(env, list.map(id => `photos/${id}`))]);
+  if (state !== 'ok') throw httpError(410, STATE_MSG[state]);
+  const exp = Math.floor(Date.now() / 1000) + LINK_TTL;
+  const files = [];
+  for (const p of photos) {
+    if (!p || p.eventId !== acc.eventId || p.photographerUid !== acc.uid || !p.delivery || p.priv || p.originalDeleted) continue;
+    const f = String(p.fileName || '').replace(/[^\w.\- ]+/g, '').slice(0, 80);
+    const token = await signToken({ typ: 'dl', o: `dv${acc.eventId}`, e: acc.eventId, u: acc.uid, p: p.id, n: 1, ...(f ? { f } : {}), exp }, env.UPLOAD_SECRET);
+    files.push({ id: p.id, url: `${apiUrl(env, req)}/dl/${token}`, name: f });
+  }
+  return json({ files });
 }
 
 // ver.quieromisfotos.com.ar/a/{slug}: lleva al álbum en el sitio (el permiso del link directo viaja en el hash, no en la URL del sitio).

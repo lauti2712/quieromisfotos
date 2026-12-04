@@ -106,6 +106,7 @@ async function drawAlbum(app, slug, token) {
     </section>
     <div class="dv-bar">
       ${a.selfie ? '<button class="btn primary" id="dv-selfie">🤳 Buscarme con una selfie</button><input type="file" id="dv-selfie-in" accept="image/*" capture="user" hidden>' : ''}
+      <button class="btn" id="dv-zip">⬇️ Descargar todas</button>
       <span class="muted small" id="dv-count"></span>
       <button class="btn sm hidden" id="dv-all">Ver todas</button>
     </div>
@@ -120,6 +121,13 @@ async function drawAlbum(app, slug, token) {
       || `<div class="empty" style="grid-column:1/-1">${shown ? 'No encontramos fotos tuyas con esa selfie. Probá con otra, de frente y con buena luz.' : 'Todavía no hay fotos.'}</div>`;
     $('#dv-count').textContent = shown ? `🤳 ${ps.length} foto${ps.length === 1 ? '' : 's'} donde parecés estar` : `${all.length.toLocaleString('es-AR')} fotos`;
     $('#dv-all').classList.toggle('hidden', !shown);
+    $('#dv-zip').textContent = shown ? `⬇️ Descargar estas ${ps.length}` : '⬇️ Descargar todas';
+    $('#dv-zip').classList.toggle('hidden', !ps.length);
+  };
+  let loadingAll = true;
+  $('#dv-zip').onclick = () => {
+    if (loadingAll && !shown) return toast('Esperá un segundo: estamos terminando de cargar la lista de fotos.');
+    zipDialog(slug, token, a.name, list());
   };
   grid.onclick = e => { const b = e.target.closest('[data-i]'); if (b) lightbox(slug, token, list(), Number(b.dataset.i)); };
   $('#dv-all').onclick = () => { shown = null; draw(); };
@@ -133,8 +141,78 @@ async function drawAlbum(app, slug, token) {
       all.push(...r.photos); next = r.next;
       if (!shown) draw(); else $('#dv-count').textContent = $('#dv-count').textContent;
     }
+    loadingAll = false;
   })();
   if (a.selfie) bindSelfie(a.eventId, token, ids => { shown = ids; draw(); grid.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+}
+
+// "Descargar todas": el navegador baja los originales y los junta en ZIP, por partes (el celular no aguanta un ZIP gigante).
+async function zipDialog(slug, token, albumName, photos) {
+  const { zipWriter, splitParts, uniqueNames } = await import('./zip-store.js');
+  const small = matchMedia('(pointer: coarse)').matches;
+  const MAX = (small ? 250 : 800) * 1024 * 1024;
+  const parts = splitParts(photos, MAX);
+  const mb = n => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toLocaleString('es-AR', { maximumFractionDigits: 1 })} GB` : `${Math.max(1, Math.round(n / 1024 ** 2))} MB`);
+  const total = photos.reduce((s, p) => s + (p.b || 0), 0);
+  const fileBase = String(albumName || 'fotos').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 40) || 'fotos';
+  const dlg = document.createElement('dialog');
+  dlg.innerHTML = `<div class="dlg-head"><h2>⬇️ Descargar ${photos.length.toLocaleString('es-AR')} fotos</h2><button class="btn ghost sm" data-close>✕</button></div>
+    <div class="dlg-body stack">
+      <p class="muted small" style="margin:0">En calidad original${total ? ` (${mb(total)} en total)` : ''}.${parts.length > 1 ? ` Van en ${parts.length} partes para que la descarga no se corte: bajá una y después la siguiente.` : ''} No cierres esta pantalla mientras se arma cada parte.</p>
+      <div class="stack" style="gap:8px">${parts.map((ps, i) => `<div class="row" style="justify-content:space-between;gap:8px">
+        <span class="small">${parts.length > 1 ? `<strong>Parte ${i + 1}</strong> · ` : ''}${ps.length} foto${ps.length === 1 ? '' : 's'} · ${mb(ps.reduce((s, p) => s + (p.b || 0), 0))}</span>
+        <button class="btn sm primary" data-part="${i}">Descargar</button></div>`).join('')}</div>
+      <p class="small hidden" id="zip-st" style="margin:0"></p>
+    </div>`;
+  document.body.appendChild(dlg);
+  let busy = false;
+  dlg.addEventListener('cancel', e => { if (busy) e.preventDefault(); });
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.querySelector('[data-close]').onclick = () => { if (!busy || confirm('¿Cortar la descarga de esta parte?')) { busy = false; dlg.close(); } };
+  const st = dlg.querySelector('#zip-st');
+  dlg.querySelectorAll('[data-part]').forEach(b => b.onclick = async () => {
+    if (busy) return;
+    busy = true;
+    const i = Number(b.dataset.part), ps = parts[i];
+    dlg.querySelectorAll('[data-part]').forEach(x => { x.disabled = true; });
+    st.classList.remove('hidden');
+    try {
+      const zip = zipWriter();
+      let done = 0;
+      for (let k = 0; k < ps.length && busy; k += 100) {
+        const chunk = ps.slice(k, k + 100);
+        const r = await api(`/a/${encodeURIComponent(slug)}/originals`, { method: 'POST', token, body: { ids: chunk.map(p => p.id) } });
+        const byId = new Map(r.files.map(f => [f.id, f]));
+        const names = uniqueNames(chunk.map((p, j) => byId.get(p.id)?.name || p.n || `foto-${String(k + j + 1).padStart(4, '0')}.jpg`));
+        for (const [j, p] of chunk.entries()) {
+          if (!busy) break;
+          const f = byId.get(p.id);
+          if (f) {
+            let bytes = null;
+            for (let t = 0; t < 3 && !bytes; t++) {
+              const res = await fetch(f.url).catch(() => null);
+              if (res?.ok) bytes = new Uint8Array(await res.arrayBuffer());
+            }
+            if (!bytes) throw new Error('Se cortó la conexión bajando una foto. Probá de nuevo esta parte.');
+            zip.add(/\.[a-z0-9]{2,4}$/i.test(names[j]) ? names[j] : `${names[j]}.jpg`, bytes);
+          }
+          st.textContent = `Bajando ${++done} de ${ps.length}…`;
+        }
+      }
+      if (!busy) return;
+      st.textContent = 'Armando el archivo…';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(zip.blob());
+      a.download = `${fileBase}${parts.length > 1 ? `-parte-${i + 1}` : ''}.zip`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+      b.textContent = '✅ Lista';
+      st.textContent = parts.length > 1 && i + 1 < parts.length ? `Parte ${i + 1} lista. Cuando termine de guardarse, bajá la siguiente.` : '¡Listo! Revisá tus descargas.';
+    } catch (err) { toast(errMsg(err), 'error'); st.textContent = ''; }
+    busy = false;
+    dlg.querySelectorAll('[data-part]').forEach(x => { x.disabled = false; });
+  });
+  dlg.showModal();
 }
 
 function bindSelfie(eid, token, onFound) {
