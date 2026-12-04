@@ -733,7 +733,8 @@ function drawTabbar(key) {
 
 // Novedades para los fotógrafos en Inicio, hasta que la cierra (por dispositivo) o vence.
 const NEWS = { id: '2026-12-planes-privados-entregas', until: '2027-01-15', items: [
-  ['💾', 'Planes nuevos: por espacio y con menos comisión', 'Gratis 3 GB y 6% · Pro $6.900/mes, 10 GB y 4% · Premium $15.900/mes, 30 GB y 3%. El espacio se libera solo cuando vence el álbum. Si ya tenías un plan pago, no pagás más que antes. Mirá todo en <strong>⭐ Tu plan</strong>.'],
+  ['📣', 'Ya estamos en Instagram: <a href="https://instagram.com/quieromisfotos.com.ar" target="_blank" rel="noopener">@quieromisfotos.com.ar</a>', 'Compartimos tus álbumes y etiquetamos a quienes aparecen. Cargá <strong>tu Instagram</strong> en <a href="#/perfil">👤 Perfil</a> y, en cada álbum, <strong>el de los clubes, equipos o el evento</strong>: sus seguidores ven el posteo y llegan a tus fotos.'],
+  ['💾', 'Planes nuevos: por espacio y con menos comisión', 'Gratis 3 GB y 6% · Pro $6.900/mes, 10 GB y 4% · Premium $15.900/mes, 30 GB y 3%. El espacio se libera solo cuando vence el álbum. Si ya tenías un plan pago, no pagás más que antes. Mirá todo en <strong>⭐ Planes y mi web</strong>.'],
   ['🔒', 'Álbumes privados, en todos los planes', 'Al crear o editar un álbum elegí <strong>Público</strong> o <strong>Privado</strong>: el privado no aparece en el sitio ni en Google, tus clientes entran con link y clave y compran igual.'],
   ['📦', 'Entregas privadas (Premium)', 'Para trabajos que ya cobraste: tocá <strong>📦 Entrega privada</strong> en Mis álbumes. Tu cliente ve las fotos sin marca, se busca con una selfie y descarga una o todas en calidad original.'],
   ['🛒', 'Menos compras perdidas', 'El comprador recibe un mail con sus fotos (sin crear cuenta) y un recordatorio si deja el carrito sin terminar.'],
