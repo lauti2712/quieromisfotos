@@ -2897,6 +2897,12 @@ async function viewAdminPhotographers() {
             ${wa ? `<a class="btn sm ok" target="_blank" rel="noopener" href="${esc(waLink(wa))}">💬 ${esc(wa)}</a>` : '<span class="muted small">Sin WhatsApp</span>'}
             ${planOf(u) !== 'free' ? `<span class="pill accent">⭐ ${esc(PLANS[planOf(u)].label)}${courtesyOf(u) ? ' · cortesía' : ` · hasta ${esc(fmtTs(u.proUntil))}`}</span>` : '<span class="pill">Gratis</span>'}
             ${reqs[i] && reqs[i].plan !== planOf(u) ? `<span class="pill warn">Pidió: ${esc(PLANS[reqs[i].plan]?.label || reqs[i].plan)}</span>` : ''}
+            ${u.mpConnected ? '<span class="pill ok" title="Puede cobrar: Mercado Pago vinculado">💳 MP vinculado</span>' : '<span class="pill danger" title="No puede vender hasta vincular Mercado Pago">💳 MP sin vincular</span>'}
+            ${(() => {
+              const links = SOCIALS.filter(s => s.key !== 'whatsapp' && String(u.socials?.[s.key] || '').trim())
+                .map(s => { const v = String(u.socials[s.key]).trim(); return `<a class="pill" target="_blank" rel="noopener" href="${esc(/^https?:/.test(v) ? v : s.url(v))}" title="${esc(s.label)}">${s.key === 'instagram' ? `📸 @${esc(v.replace(/^@/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/.*$/, ''))}` : s.key === 'facebook' ? '📘 Facebook' : '🌐 Web'}</a>`; });
+              return links.length ? links.join('') : '<span class="pill warn" title="No cargó Instagram, Facebook ni web en su perfil">Sin redes</span>';
+            })()}
           </div>
           <div class="set-stats" style="margin-top:6px">
             <span class="stat-chip ${sold ? 'ok' : ''}" title="Fotos vendidas en total">🛒 ${sold} vendida${sold === 1 ? '' : 's'}</span>
