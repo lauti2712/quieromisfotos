@@ -30,7 +30,7 @@ export async function incomeRequest(req, env) {
     adminQuery(env, 'feePayments', { filters: [['status', '==', 'confirmed']], limit: 500 }).catch(() => []),
   ]);
   const own = exts.filter(x => x.mpPaymentId && (x.paidAt?.getTime?.() || 0) >= since)
-    .map(x => ({ pid: String(x.mpPaymentId), kind: 'mp', desc: `Extensión · ${x.photographerName || x.photographerUid || ''}` }));
+    .map(x => ({ pid: String(x.mpPaymentId), kind: 'ext', desc: `${x.kind === 'domain' ? 'Dominio' : 'Extensión'} · ${x.photographerName || x.photographerUid || ''}` }));
   if (env.MP_ACCESS_TOKEN) {
     const paying = subs.filter(s => s.preapprovalId && s.lastPaidAt && s.lastPaidAt.getTime() >= since);
     const names = paying.length ? await adminGetMany(env, paying.map(s => `users/${s.id}`)).catch(() => []) : [];
@@ -38,7 +38,11 @@ export async function incomeRequest(req, env) {
       if (calls >= MAX_MP) break;
       try {
         const r = await mp(`/authorized_payments/search?preapproval_id=${encodeURIComponent(s.preapprovalId)}`);
-        for (const a of r.results || []) if (a.payment?.id && a.payment.status === 'approved') own.push({ pid: String(a.payment.id), kind: 'mp', desc: `Plan ${s.plan || ''} · ${names[i]?.displayName || 'fotógrafo'}` });
+        for (const a of r.results || []) {
+          // Solo las cuotas de los últimos 90 días (antes se sumaban todas las de la suscripción).
+          const when = Date.parse(a.debit_date || a.date_created || '') || 0;
+          if (a.payment?.id && a.payment.status === 'approved' && (!when || when >= since)) own.push({ pid: String(a.payment.id), kind: 'plan', desc: `Plan ${s.plan || ''} · ${names[i]?.displayName || 'fotógrafo'}` });
+        }
       } catch (e) { error ||= String(e.message || e).slice(0, 200); }
     }
   }
@@ -55,6 +59,7 @@ export async function incomeRequest(req, env) {
         if (d.released) toCache.push({ set: `incomeCache/${o.pid}`, data: { ...d, kind: o.kind, desc: o.desc } });
       } catch (e) { error ||= String(e.message || e).slice(0, 200); }
     }
+    if (d && d.at && Date.parse(d.at) < since) continue; // cobro viejo: fuera del período
     if (d) payments.push({ id: o.pid, kind: o.kind, desc: o.desc, at: d.at, amount: d.amount, net: d.net, releaseAt: d.releaseAt, released: !!d.released });
   }
   if (toCache.length) await adminCommit(env, toCache).catch(() => {});
