@@ -3499,7 +3499,11 @@ async function incomeDialog() {
     const wdIn = wd.filter(w => (w.date?.toMillis?.() || 0) >= since);
     const saved = wdIn.reduce((a, w) => a + (w.amount || 0), 0);
     const day = x => new Date(x).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' });
-    const kind = { mp: "⭐", fee: '📸 Comisión', transfer: '🏦 Saldo por transferencia' };
+    const kind = { plan: '⭐', ext: '➕', mp: '⭐', fee: '📸 Comisión', transfer: '🏦 Saldo por transferencia' };
+    // Lo cobrado en el período, separado por tipo (acreditado o por acreditar).
+    const inPeriod = items.filter(x => x.releaseAt || x.kind !== 'fee');
+    const sumK = ks => tot(inPeriod.filter(x => ks.includes(x.kind)));
+    const split = [['⭐ Planes', sumK(['plan', 'mp'])], ['➕ Extensiones y dominios', sumK(['ext'])], ['📸 Comisiones', sumK(['fee'])], ['🏦 Comisiones por transferencia', sumK(['transfer'])]];
     // Por acreditar, agrupado por día: cuánto entra cada día.
     const byDay = {};
     for (const x of pending) { const k = x.releaseAt.slice(0, 10); (byDay[k] ||= []).push(x); }
@@ -3511,6 +3515,8 @@ async function incomeDialog() {
         <div class="stat"><span class="muted small">Falta guardar</span><strong>${fmtMoney(Math.max(0, tot(credited) - saved))}</strong><span class="muted small">acreditado − guardado</span></div>
         <div class="stat"><span class="muted small">Por acreditar</span><strong>${fmtMoney(tot(pending))}</strong><span class="muted small">${pending.length} cobro${pending.length === 1 ? '' : 's'}</span></div>
       </div>
+      <h3 style="margin:8px 0">🧾 Cobrado en ${r.days} días, por tipo</h3>
+      <div class="set-stats" style="margin-bottom:12px">${split.map(([l, v]) => `<span class="stat-chip ${v ? 'ok' : ''}">${l}: <strong>${fmtMoney(v)}</strong></span>`).join('')}</div>
       <h3 style="margin:8px 0">📅 Próximas acreditaciones</h3>
       ${Object.keys(byDay).length ? Object.entries(byDay).map(([d, l]) => `<div class="item-row"><span class="grow"><strong>${esc(day(d + 'T12:00'))}</strong><br><span class="muted small">${l.map(x => `${kind[x.kind] || ''} ${fmtMoney(x.net)}`).join(' · ')}</span></span><strong>${fmtMoney(tot(l))}</strong></div>`).join('') : '<p class="muted small">No hay cobros por acreditar.</p>'}
       <h3 style="margin:16px 0 8px">🏦 Retiros a tu reserva</h3>
