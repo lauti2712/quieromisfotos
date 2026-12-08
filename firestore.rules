@@ -330,7 +330,8 @@ service cloud.firestore {
     }
     // Avisos del público: eventos y fotógrafos que sigue cada usuario
     match /follows/{fid} {
-      allow read, delete: if signedIn() && uid() == fid;
+      allow read: if isSuper() || (signedIn() && uid() == fid);
+      allow delete: if signedIn() && uid() == fid;
       allow create, update: if signedIn() && uid() == fid
         && request.resource.data.keys().hasOnly(['events', 'photographers', 'updatedAt'])
         && request.resource.data.get('events', []).size() <= 300

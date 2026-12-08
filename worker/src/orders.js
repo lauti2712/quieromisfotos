@@ -30,7 +30,8 @@ export async function checkout(req, env) {
   const claims = await requireUser(req, env);
   // Invitado (sin cuenta): puede pagar con Mercado Pago; por transferencia necesita una cuenta (ve el alias del fotógrafo).
   const guest = isGuest(claims);
-  const { eventId, photographerUid, photoIds, method, contact } = await req.json().catch(() => ({}));
+  const { eventId, photographerUid, photoIds, method, contact, src } = await req.json().catch(() => ({}));
+  const source = ['whatsapp', 'instagram', 'facebook', 'google', 'link', 'sitio', 'directo'].includes(src) ? src : (src ? 'otro' : '');
   // Dónde mandarle las fotos (y avisarle si no termina de pagar): mail y/o WhatsApp, lo elige el comprador en el carrito.
   const cEmail = String(contact?.email || '').trim().toLowerCase().slice(0, 120);
   const contactEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cEmail) ? cEmail : '';
@@ -82,7 +83,7 @@ export async function checkout(req, env) {
     photographerUid, photographerName: ph.displayName || '', eventId, eventName: ev.name || '', eventDate: ev.date || '',
     items: photos.map(p => ({ photoId: p.id, thumbUrl: p.thumbUrl || '', fileName: p.fileName || '', uploadedBy: p.uploadedBy || photographerUid })),
     count: ids.length, lines: t.lines, subtotal: t.subtotal, serviceFee: t.serviceFee, platformFee: t.platformFee,
-    total: t.total, feeMode: t.feeMode, status: 'pending', createdAt: new Date(), ...(guest ? { buyerGuest: true } : {}),
+    total: t.total, feeMode: t.feeMode, status: 'pending', createdAt: new Date(), ...(guest ? { buyerGuest: true } : {}), ...(source ? { src: source } : {}),
   };
   await adminSet(env, `orders/${orderId}`, order, { mustNotExist: true });
   const buyerEmail = claims.email || contactEmail;

@@ -447,6 +447,7 @@ new MutationObserver(() => { if (labelQueued) return; labelQueued = true; reques
 function navItems() {
   if (S.isSuper) return [
     { group: 'Administración' },
+    { href: '#/admin/crecimiento', label: '📈 Crecimiento' },
     { href: '#/admin/metricas', label: '📊 Métricas' },
     { href: '#/admin/fotografos', label: '👥 Fotógrafos' },
     { href: '#/admin/compras', label: '🧾 Compras' },
@@ -679,6 +680,7 @@ function route() {
     if (b === 'costos') return run(viewAdminCosts);
     if (b === 'planes') return run(viewAdminPlans);
     if (b === 'metricas') return run(viewAdminMetrics);
+    if (b === 'crecimiento') return run(async () => (await import('./panel-growth.js')).viewAdminGrowth(S));
     if (b === 'clientes') return run(viewAdminCustomers);
     if (b === 'compras') return run(viewAdminPurchases);
     if (b === 'instagram') return run(() => viewAdminInstagram(view));

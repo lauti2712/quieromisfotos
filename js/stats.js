@@ -31,9 +31,19 @@ const once = key => {
   return true;
 };
 
+// Origen con el que llegó a la sesión (el primero): se manda también con la compra.
+export function sessionSource() {
+  try {
+    let v = sessionStorage.getItem('qmf.src');
+    if (!v) { v = source(); sessionStorage.setItem('qmf.src', v); }
+    return v;
+  } catch { return source(); }
+}
+
 function hit(kind, id) {
+  const src = sessionSource();
   if (!once(`qmf.st.${kind}.${id}`)) return;
-  send({ kind, id, view: true, src: source() });
+  send({ kind, id, view: true, src });
 }
 export const trackEventView = eventId => hit('event', eventId);
 export const trackProfileView = uid => hit('profile', uid);
