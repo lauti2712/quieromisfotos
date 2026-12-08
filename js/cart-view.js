@@ -8,7 +8,7 @@ import { mpPercentFor, bibFeeFor } from './plans-core.js';
 import { currentUser, requireLogin, buyerSession } from './account.js';
 import { apiPost } from './api.js';
 import { saveRecentOrder } from './recent-orders.js';
-import { trackFunnel } from './stats.js';
+import { trackFunnel, sessionSource } from './stats.js';
 
 // Contacto del comprador (dónde mandarle las fotos): queda en este dispositivo para la próxima compra.
 const CONTACT_KEY = 'qmf.contact';
@@ -109,7 +109,7 @@ export async function renderCart(app) {
       await buyerSession(); // sin cuenta: compra como invitado
       const r = await apiPost('/checkout', {
         eventId: g.eventId, photographerUid: g.photographerUid, photoIds: g.items.map(i => i.photoId),
-        ...(transfer ? { method: 'transfer' } : {}), contact,
+        ...(transfer ? { method: 'transfer' } : {}), contact, src: sessionSource(),
       });
       // El link del pedido queda guardado en este dispositivo: vuelve aunque cierre Mercado Pago o el pago tarde.
       saveRecentOrder({ id: r.orderId, k: r.k, ev: g.ev?.name || '', total: r.total || 0 });
