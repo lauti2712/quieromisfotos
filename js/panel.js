@@ -3650,9 +3650,33 @@ async function viewAdminMetrics() {
     metricsCustom = { from, to };
     viewAdminMetrics();
   });
-  $('#m-plans').onclick = () => openDialog(`Planes vigentes (${active.length})`, active.length ? active.map(u => `<div class="item-row"><span class="grow"><strong>${esc(u.displayName || u.uid)}</strong> <span class="muted small">/${esc(u.slug || '')}</span><br>
-      <span class="muted small">${esc(PLANS[planOf(u)]?.label || planOf(u))} · ${isCourtesy(u) ? 'cortesía, no suma al ingreso' : `hasta ${esc(fmtTs(u.proUntil))} · ${fmtMoney(planSpec(planOf(u), S.settings).price || 0)}/mes`}</span></span>
-      ${u.status !== 'approved' ? `<span class="pill warn">${esc({ pending: 'Pendiente', suspended: 'Suspendido', rejected: 'Rechazado' }[u.status] || u.status || 'Sin estado')}</span>` : isCourtesy(u) ? '<span class="pill">Cortesía</span>' : '<span class="pill ok">Pago</span>'}</div>`).join('') : '<p class="muted">No hay planes vigentes.</p>');
+  // Planes vigentes con lo necesario para conciliar con Mercado Pago: mail del pagador, cobros y alta.
+  $('#m-plans').onclick = async () => {
+    const dlg = openDialog(`Planes vigentes (${active.length})`, '<div id="mp-plans"><div class="spinner"></div></div>');
+    const [subs, privs, pays] = await Promise.all([
+      Promise.all(active.map(u => getDoc(doc(db, 'subscriptions', u.uid)).then(s => s.data() || null).catch(() => null))),
+      Promise.all(active.map(u => getDoc(doc(db, 'userPrivate', u.uid)).then(s => s.data() || {}).catch(() => ({})))),
+      getDocs(collection(db, 'planPayments')).then(s => s.docs.map(d => d.data())).catch(() => []),
+    ]);
+    const d = t => (t?.toDate ? t.toDate().toLocaleDateString('es-AR') : '—');
+    const ms = t => t?.toMillis?.() || 0;
+    const ST = { authorized: '', pending: ' · ⏳ suscripción sin confirmar', paused: ' · ⏸️ pausada', cancelled: ' · ❌ cancelada' };
+    const rows = active.map((u, i) => {
+      const s = subs[i], mine = pays.filter(p => p.uid === u.uid).sort((a, b) => ms(b.at) - ms(a.at));
+      const firstPay = mine.length ? mine[mine.length - 1].at : null;
+      const since = s?.createdAt || firstPay;
+      const mail = s?.payerEmail || privs[i].email || '';
+      const acct = privs[i].email && s?.payerEmail && privs[i].email.toLowerCase() !== s.payerEmail.toLowerCase() ? privs[i].email : '';
+      const pill = u.status !== 'approved' ? `<span class="pill warn">${esc({ pending: 'Pendiente', suspended: 'Suspendido', rejected: 'Rechazado' }[u.status] || u.status || 'Sin estado')}</span>` : isCourtesy(u) ? '<span class="pill">Cortesía</span>' : '<span class="pill ok">Pago</span>';
+      return { since: ms(since), html: `<div class="item-row" style="align-items:flex-start"><span class="grow"><strong>${esc(u.displayName || u.uid)}</strong> <span class="muted small">· ${esc(PLANS[planOf(u)]?.label || planOf(u))}</span><br>
+        <span class="small">✉️ ${mail ? `<strong>${esc(mail)}</strong>${s?.payerEmail ? ' <span class="muted">(Mercado Pago)</span>' : ' <span class="muted">(cuenta)</span>'}` : '<span class="muted">sin mail</span>'}${acct ? ` <span class="muted">· cuenta: ${esc(acct)}</span>` : ''}</span><br>
+        <span class="muted small">Suscripto desde <strong>${d(since)}</strong>${isCourtesy(u) ? ' · cortesía, no suma al ingreso' : ''}${s ? ` · ${fmtMoney(s.amount)}/${s.period === 'year' ? 'año' : 'mes'}${ST[s.status] ?? ` · ${esc(s.status)}`}` : isCourtesy(u) ? '' : ' · sin suscripción de Mercado Pago (pago a mano)'}</span><br>
+        <span class="muted small">Último cobro: <strong>${s?.lastPaidAt || mine[0] ? d(s?.lastPaidAt || mine[0].at) : '—'}</strong>${mine[0] ? ` (${fmtMoney(mine[0].amount)})` : ''} · próximo: <strong>${s?.status === 'authorized' ? d(s.nextPaymentDate) : '—'}</strong> · vence el plan ${esc(fmtTs(u.proUntil))}</span>
+        ${mine.length ? `<details class="small"><summary class="muted">${mine.length} cobro${mine.length === 1 ? '' : 's'} registrado${mine.length === 1 ? '' : 's'}</summary>${mine.map(p => `<div>${d(p.at)} · ${fmtMoney(p.amount)}</div>`).join('')}</details>` : ''}</span>
+        ${pill}</div>` };
+    });
+    $('#mp-plans', dlg).innerHTML = rows.length ? rows.sort((a, b) => a.since - b.since).map(r => r.html).join('') : '<p class="muted">No hay planes vigentes.</p>';
+  };
   $('#m-income').onclick = () => incomeDialog();
 }
 
