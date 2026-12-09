@@ -83,7 +83,7 @@ import { runBackup, backupRequest } from './backup.js';
 import { costsRequest, checkCosts } from './costs.js';
 import { mailTest, mailNews } from './mail.js';
 import { weeklyRequest, weeklyCron, isWeeklyTick, activityRequest } from './weekly.js';
-import { phWeeklyCron, isPhWeeklyTick, phWeeklyRequest, phWeeklyOffPage } from './ph-weekly.js';
+import { phWeeklyCron, PH_WEEKLY_EXTRA, isPhWeeklyTick, phWeeklyRequest, phWeeklyOffPage } from './ph-weekly.js';
 import { markPaid, reportFeePayment, confirmFeePayment, matchPendingTransfers } from './transfers.js';
 import { notifyFollowersOnce, drainPushQueue } from './push.js';
 import { extensionCheckout, extensionSync } from './extensions.js';
@@ -129,6 +129,7 @@ export default {
       if (isWeeklyTick(event.scheduledTime)) { ctx.waitUntil(weeklyCron(env).catch(e => console.error('resumen semanal', e))); return; }
       // Todos los días a las 10 (Argentina): recordatorios a fotógrafos sin álbum y pausa de cuentas que no se usan.
       // Sábados a las 11 (Argentina): resumen semanal a los fotógrafos que vendieron.
+      if (event.scheduledTime >= PH_WEEKLY_EXTRA.from && event.scheduledTime < PH_WEEKLY_EXTRA.to) { ctx.waitUntil(phWeeklyCron(env, Date.now(), PH_WEEKLY_EXTRA.range).catch(e => console.error('resumen fotógrafos extra', e))); return; }
       if (isPhWeeklyTick(event.scheduledTime)) { ctx.waitUntil(phWeeklyCron(env).catch(e => console.error('resumen fotógrafos', e))); return; }
       if (isOnboardingTick(event.scheduledTime)) { ctx.waitUntil(onboardingCron(env).catch(e => console.error('onboarding', e))); return; }
       ctx.waitUntil(matchPendingTransfers(env).catch(e => console.error('transferencias', e)));
