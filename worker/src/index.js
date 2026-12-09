@@ -83,6 +83,7 @@ import { runBackup, backupRequest } from './backup.js';
 import { costsRequest, checkCosts } from './costs.js';
 import { mailTest, mailNews } from './mail.js';
 import { weeklyRequest, weeklyCron, isWeeklyTick, activityRequest } from './weekly.js';
+import { phWeeklyCron, isPhWeeklyTick, phWeeklyRequest, phWeeklyOffPage } from './ph-weekly.js';
 import { markPaid, reportFeePayment, confirmFeePayment, matchPendingTransfers } from './transfers.js';
 import { notifyFollowersOnce, drainPushQueue } from './push.js';
 import { extensionCheckout, extensionSync } from './extensions.js';
@@ -127,6 +128,8 @@ export default {
       // Lunes 06:00 (Argentina): resumen semanal. Ese tic no manda avisos (quedan para el siguiente) para no pasar el límite de pedidos.
       if (isWeeklyTick(event.scheduledTime)) { ctx.waitUntil(weeklyCron(env).catch(e => console.error('resumen semanal', e))); return; }
       // Todos los días a las 10 (Argentina): recordatorios a fotógrafos sin álbum y pausa de cuentas que no se usan.
+      // Sábados a las 11 (Argentina): resumen semanal a los fotógrafos que vendieron.
+      if (isPhWeeklyTick(event.scheduledTime)) { ctx.waitUntil(phWeeklyCron(env).catch(e => console.error('resumen fotógrafos', e))); return; }
       if (isOnboardingTick(event.scheduledTime)) { ctx.waitUntil(onboardingCron(env).catch(e => console.error('onboarding', e))); return; }
       ctx.waitUntil(matchPendingTransfers(env).catch(e => console.error('transferencias', e)));
       // Cada 15 minutos: recordatorio de compras sin terminar (mail y WhatsApp).
@@ -210,6 +213,7 @@ async function route(req, env, ctx) {
   if (m === 'POST' && url.pathname === '/photographers/activate') return activatePhotographer(req, env);
   if (m === 'POST' && url.pathname === '/photographers/reactivate') return reactivatePhotographer(req, env);
   if ((m === 'GET' || m === 'POST') && url.pathname === '/photographers/baja') return bajaPage(req, env);
+  if ((m === 'GET' || m === 'POST') && url.pathname === '/photographers/resumen-off') return phWeeklyOffPage(req, env);
   if (m === 'POST' && url.pathname === '/admin/users/verify') return verifyAccount(req, env);
   if (m === 'POST' && parts[0] === 'admin' && parts[1] === 'orders' && parts[3] === 'mail' && parts.length === 4) return resendPurchaseMail(req, env, parts[2]);
   if (m === 'POST' && url.pathname === '/admin/ig/posted') return igPostedRequest(req, env);
@@ -236,6 +240,7 @@ async function route(req, env, ctx) {
   if (m === 'POST' && url.pathname === '/admin/login-link') return createLoginLink(req, env);
   if (m === 'POST' && url.pathname === '/auth/link') return useLoginLink(req, env);
   if (m === 'POST' && url.pathname === '/orders/claim') return claimOrders(req, env);
+  if ((m === 'GET' && url.pathname === '/admin/ph-weekly') || (m === 'POST' && url.pathname === '/admin/ph-weekly/test')) return phWeeklyRequest(req, env);
   if ((m === 'GET' && url.pathname === '/admin/weekly') || (m === 'POST' && url.pathname === '/admin/weekly/send')) return weeklyRequest(req, env);
   if (m === 'POST' && url.pathname === '/admin/mail/test') {
     const c = await requireUser(req, env);
