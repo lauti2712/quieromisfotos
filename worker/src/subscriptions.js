@@ -6,6 +6,7 @@ import { requireUser, isSuperadmin } from './firebase.js';
 import { mpFetch, panelUrl } from './mp.js';
 import { json, httpError } from './http.js';
 import { notifySuper } from './push.js';
+import { sendPlanMail } from './plan-mail.js';
 import { planSpec, PERIODS, OFFERED_PLANS } from '../../js/plans-core.js';
 const monthsOf = period => PERIODS[period]?.months || 1;
 
@@ -114,6 +115,22 @@ export async function syncSubscription(env, uid) {
         body: `${user?.displayName || 'Un fotógrafo'} · plan ${PLANS[sub.plan]?.label || sub.plan}${monthsOf(sub.period) > 1 ? ` (${PERIODS[sub.period].label.toLowerCase()})` : ''}`,
         link: `${env.PANEL_URL || 'https://quieromisfotos.com.ar/panel.html'}#/admin/fotografos`,
       });
+    }
+    // Mails al fotógrafo (best-effort: si falla el mail no se corta la sincronización).
+    const next = upd.nextPaymentDate?.getTime?.() || 0;
+    const debit = pre.auto_recurring?.transaction_amount || (sub.amount || 0) + (sub.seatAmount || 0);
+    const mail = (kind, opts) => sendPlanMail(env, kind, uid, sub, opts).catch(e => { console.error('mail plan', kind, uid, e); return false; });
+    // Bienvenida: una vez por suscripción y solo si es nueva (las que ya existían al estrenar los mails no la reciben).
+    if (sub.welcomeMailFor !== sub.preapprovalId && Date.now() - (sub.createdAt?.getTime?.() || 0) < 3 * DAY) {
+      if (await mail('welcome', { amount: sub.amount + (sub.seatAmount || 0), next })) upd.welcomeMailFor = sub.preapprovalId;
+    } else if (last && last !== (sub.lastPaidAt?.getTime?.() || 0) && (pre.summarized?.charged_quantity || 0) >= 2 && sub.renewMailFor !== last) {
+      // Renovación cobrada (el primer débito ya lo cubre la bienvenida).
+      if (await mail('renewed', { amount: pre.summarized?.last_charged_amount || debit, next })) upd.renewMailFor = last;
+    }
+    // Aviso previo: la renovación cae en las próximas 48 horas (una vez por fecha de cobro). Cada suscripción activa
+    // se sincroniza ~cada 20 horas, así que entra al menos una vez en la ventana.
+    if (next && next - Date.now() > 0 && next - Date.now() <= 48 * 3600_000 && sub.upcomingMailFor !== next) {
+      if (await mail('upcoming', { amount: debit, next })) upd.upcomingMailFor = next;
     }
     // Ya se cobró el primer mes (más caro): de acá en adelante, el precio mensual.
     if (sub.needsAdjust && (pre.summarized?.charged_quantity || 0) >= 1) {

@@ -59,7 +59,7 @@ async function fsPost(env, suffix, body) {
 }
 
 // Toda la colección (o todas las subcolecciones con ese nombre), solo con los campos pedidos.
-async function fetchAll(env, collectionId, fields, { allDescendants = false, where } = {}) {
+export async function fetchAll(env, collectionId, fields, { allDescendants = false, where } = {}) {
   const structuredQuery = { from: [{ collectionId, allDescendants }], select: { fields: fields.map(fieldPath => ({ fieldPath })) }, ...(where ? { where } : {}) };
   const out = await fsPost(env, ':runQuery', { structuredQuery });
   return (out || []).filter(r => r.document).map(r => {
