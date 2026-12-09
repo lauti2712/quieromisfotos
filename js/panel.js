@@ -4083,6 +4083,10 @@ async function viewAdminConfig() {
       <button class="btn" id="a-weekly">Enviármelo ahora</button>
     </div>
     <div class="card row" style="justify-content:space-between">
+      <div><strong>📬 Resumen de los sábados a fotógrafos</strong><br><span class="muted small">Sale solo los sábados a las 11 a quienes vendieron en la semana (sábado a viernes): fotos vendidas, lo que cobraron, compradores, álbumes, visitas y un consejo. Elegí uno y te llega a vos su mail de la última semana.</span></div>
+      <div class="row"><select id="a-phw"><option value="">Cargando…</option></select><button class="btn" id="a-phw-test">Enviarme la prueba</button></div>
+    </div>
+    <div class="card row" style="justify-content:space-between">
       <div><strong>📣 Novedades a los fotógrafos</strong><br><span class="muted small">Tocar una cara, marca de agua nueva, tasa de servicio, publicación programada, cierre de álbum y visitas. Primero mandátelo de prueba; el envío a todos se hace una sola vez.</span></div>
       <button class="btn" id="a-news-test">Enviarme la prueba</button>
       <button class="btn primary" id="a-news">Enviar a todos</button>
@@ -4138,6 +4142,16 @@ async function viewAdminConfig() {
   $('#a-weekly').onclick = async e => {
     e.target.disabled = true;
     try { const r = await apiPost('/admin/weekly/send'); toast(`Resumen de la semana del ${r.week} enviado a ${r.to}.`); }
+    catch (err) { toast(errMsg(err), 'error'); }
+    e.target.disabled = false;
+  };
+  apiGet('/admin/ph-weekly').then(r => {
+    $('#a-phw').innerHTML = r.list.length ? r.list.map(x => `<option value="${esc(x.uid)}">${esc(x.name || x.uid)} · ${x.photos} fotos</option>`).join('') : '<option value="">Nadie vendió la última semana</option>';
+  }, () => { $('#a-phw').innerHTML = '<option value="">No se pudo cargar</option>'; });
+  $('#a-phw-test').onclick = async e => {
+    if (!$('#a-phw').value) return;
+    e.target.disabled = true;
+    try { const r = await apiPost('/admin/ph-weekly/test', { uid: $('#a-phw').value }); toast(`Prueba enviada a ${r.to}. Revisá la bandeja (y Spam).`); }
     catch (err) { toast(errMsg(err), 'error'); }
     e.target.disabled = false;
   };
