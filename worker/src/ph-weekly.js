@@ -1,4 +1,4 @@
-// Resumen semanal para fotógrafos: los sábados a las 11 (Argentina) un mail a cada fotógrafo que vendió en los últimos
+// Resumen semanal para fotógrafos: los sábados a las 7 (Argentina) un mail a cada fotógrafo que vendió en los últimos
 // 7 días (sábado a viernes) con fotos vendidas, lo que cobró (neto), compradores, álbumes subidos, visitas, su álbum
 // estrella, la comparación con la semana anterior y un consejo según su caso. La idea: que vea que le rinde y siga subiendo.
 //   GET  /admin/ph-weekly[?week=YYYY-MM-DD][&uid=…&format=html]  (superadmin) -> a quién le llega y con qué datos (o el mail)
@@ -24,8 +24,12 @@ const ms = d => d?.getTime?.() || 0;
 const apiBase = env => (env.API_URL || 'https://api.quieromisfotos.com.ar').replace(/\/$/, '');
 const shortDay = t => { const d = new Date(t - AR); return `${['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][d.getUTCDay()]} ${d.getUTCDate()}/${d.getUTCMonth() + 1}`; };
 
-// Primer tic de las 14 UTC (11 de Argentina) de los sábados, con reintentos a las 12 y 13 si algo falló.
-export const isPhWeeklyTick = t => { const d = new Date(t); return d.getUTCDay() === 6 && [14, 15, 16].includes(d.getUTCHours()) && d.getUTCMinutes() < 5; };
+// Envío extra (pedido el 08/12): resumen del miércoles 2/12 hasta hoy a las 21:30, en los tics de 21:35 a 22:05.
+export const PH_WEEKLY_EXTRA = { from: Date.parse('2026-12-08T21:30:00-03:00'), to: Date.parse('2026-12-08T22:05:00-03:00'),
+  range: { start: Date.parse('2026-12-02T00:00:00-03:00'), end: Date.parse('2026-12-08T21:30:00-03:00'), label: '2026-12-08-extra' } };
+
+// Primer tic de las 10 UTC (7 de Argentina) de los sábados, con reintentos a las 8 y 9 si algo falló.
+export const isPhWeeklyTick = t => { const d = new Date(t); return d.getUTCDay() === 6 && [10, 11, 12].includes(d.getUTCHours()) && d.getUTCMinutes() < 5; };
 
 // Semana de sábado 00:00 a sábado 00:00 (Argentina). Sin `week`: la que terminó el último sábado. Con `week`: la que lo contiene.
 export function satBounds(week, now = Date.now()) {
@@ -39,8 +43,8 @@ export function satBounds(week, now = Date.now()) {
 }
 
 // ------------------------------------------------------------------ cálculo
-export async function buildPhWeekly(env, week, now = Date.now()) {
-  const { start, end, label } = satBounds(week, now);
+export async function buildPhWeekly(env, week, now = Date.now(), range = null) {
+  const { start, end, label } = range || satBounds(week, now);
   const pStart = start - 7 * DAY;
   const inW = t => t >= start && t < end;
   const [users, privs, orders, setsAll, stats, settings] = await Promise.all([
@@ -144,7 +148,7 @@ export function phWeeklyMail(env, r, rep, off) {
     subject: `Tu semana: vendiste ${num(r.photos)} ${r.photos === 1 ? 'foto' : 'fotos'} 📸`,
     html: mailLayout({
       title: 'Tu semana en Quiero Mis Fotos',
-      intro: `${first ? `Hola ${esc(first)}, ` : ''}esto es lo que pasó con tus fotos del ${shortDay(rep.start)} al ${shortDay(rep.end - DAY)}:<br><br>${badge}`,
+      intro: `${first ? `Hola ${esc(first)}, ` : ''}esto es lo que pasó con tus fotos del ${shortDay(rep.start)} al ${shortDay(rep.end - 1)}:<br><br>${badge}`,
       rows,
       cta: { label: 'Ver mis ventas', url: panelUrl(env) },
       foot: `${r.tip}<br><br>«Cobraste» es lo que te queda después de la comisión de la plataforma y la de Mercado Pago.<br><a href="${esc(off)}" style="color:#9aa3b2">No quiero recibir este resumen</a>`,
@@ -153,12 +157,16 @@ export function phWeeklyMail(env, r, rep, off) {
 }
 
 // ------------------------------------------------------------------ envío
-export async function phWeeklyCron(env, now = Date.now()) {
-  const rep = await buildPhWeekly(env, null, now);
+export async function phWeeklyCron(env, now = Date.now(), range = null) {
+  const key0 = range && `adminStats/phWeekly-${range.label}`;
+  if (key0 && (await adminGet(env, key0))?.complete) return 0;
+  const rep = await buildPhWeekly(env, null, now, range);
   const key = `adminStats/phWeekly-${rep.label}`;
-  const done = new Set((await adminGet(env, key))?.sent || []);
+  const prevDoc = await adminGet(env, key);
+  if (prevDoc?.complete) return 0;
+  const done = new Set(prevDoc?.sent || []);
   const todo = rep.list.filter(r => r.email && !r.off && !done.has(r.uid)).slice(0, 80); // tope por el plan gratis de Resend
-  if (!todo.length) return 0;
+  if (!todo.length) { await adminSet(env, key, { ...(prevDoc || {}), complete: true }); return 0; }
   const mails = [];
   for (const r of todo) mails.push({ to: r.email, ...phWeeklyMail(env, r, rep, await offUrl(env, r.uid)) });
   await sendMany(env, mails);

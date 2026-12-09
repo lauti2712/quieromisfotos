@@ -4083,7 +4083,7 @@ async function viewAdminConfig() {
       <button class="btn" id="a-weekly">Enviármelo ahora</button>
     </div>
     <div class="card row" style="justify-content:space-between">
-      <div><strong>📬 Resumen de los sábados a fotógrafos</strong><br><span class="muted small">Sale solo los sábados a las 11 a quienes vendieron en la semana (sábado a viernes): fotos vendidas, lo que cobraron, compradores, álbumes, visitas y un consejo. Elegí uno y te llega a vos su mail de la última semana.</span></div>
+      <div><strong>📬 Resumen de los sábados a fotógrafos</strong><br><span class="muted small">Sale solo los sábados a las 7 a quienes vendieron en la semana (sábado a viernes): fotos vendidas, lo que cobraron, compradores, álbumes, visitas y un consejo. Elegí uno y te llega a vos su mail de la última semana.</span></div>
       <div class="row"><select id="a-phw"><option value="">Cargando…</option></select><button class="btn" id="a-phw-test">Enviarme la prueba</button></div>
     </div>
     <div class="card row" style="justify-content:space-between">
