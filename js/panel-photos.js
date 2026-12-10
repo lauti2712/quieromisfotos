@@ -42,6 +42,8 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
         <strong>Arrastrá las fotos acá</strong>
         <span class="muted small">o tocá para elegirlas · JPG, PNG o WEBP · ${dlv ? 'sin marca de agua: es una entrega privada' : 'la marca de agua se aplica en tu dispositivo'}</span>
       </label>
+      ${/Android/i.test(navigator.userAgent) ? `<div class="notice small" style="margin:0">📱 La galería de Android deja elegir <strong>hasta 100 fotos</strong> por vez. ¿Son más? <a href="#" id="up-files-all"><strong>Elegilas desde Archivos</strong></a>: abrí la carpeta de las fotos (por ejemplo DCIM › Camera) y tocá «Seleccionar todo».
+        <input type="file" id="up-files2" multiple hidden></div>` : ''}
       ${dlv ? `<div class="notice small stack" style="margin:0;gap:4px">
         <span>🔒 <strong>Entrega privada.</strong> Las fotos no aparecen en el sitio ni en Google: las ve solo quien tenga el link y la clave. Se ven sin marca de agua y se descargan en su calidad original.</span>
         <span>💾 <strong>No borres los originales de tu computadora o disco.</strong> La entrega se borra sola cuando vence.</span>
@@ -334,7 +336,9 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
   // Saltea las fotos que ya están subidas en este evento (mismo nombre y tamaño) o ya en la cola.
   let uploadedKeys = null;
   const addFiles = async files => {
-    files = [...files];
+    const all = [...files];
+    files = all.filter(f => /^image\/(jpeg|png|webp)$/.test(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name));
+    if (all.length > files.length) toast(`${all.length - files.length} archivo${all.length - files.length === 1 ? '' : 's'} no ${all.length - files.length === 1 ? 'es foto' : 'son fotos'} JPG, PNG o WEBP: no se ${all.length - files.length === 1 ? 'sube' : 'suben'}.`);
     if (!files.length) return;
     $('#up-cut').innerHTML = '';
     try {
@@ -363,6 +367,11 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
     if (skipped) toast(`${skipped} foto${skipped > 1 ? 's' : ''} ya estaba${skipped > 1 ? 'n' : ''} subida${skipped > 1 ? 's' : ''}: no se repite${skipped > 1 ? 'n' : ''}.`);
   };
   $('#up-files').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+  // Android: el selector de "Archivos" (sin filtro de tipo) no tiene el tope de 100 de la galería; addFiles deja solo las fotos.
+  if ($('#up-files-all')) {
+    $('#up-files-all').onclick = e => { e.preventDefault(); $('#up-files2').click(); };
+    $('#up-files2').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+  }
   const dz = $('#dz');
   dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
   dz.addEventListener('dragleave', () => dz.classList.remove('over'));
