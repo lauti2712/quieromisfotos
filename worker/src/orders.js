@@ -28,7 +28,7 @@ const offSale = p => (p.priv ? !!p.off : !!p.hidden);
 // ------------------------------------------------------------------ POST /checkout
 export async function checkout(req, env) {
   const claims = await requireUser(req, env);
-  // Invitado (sin cuenta): puede pagar con Mercado Pago; por transferencia necesita una cuenta (ve el alias del fotógrafo).
+  // Invitado (sin cuenta): paga con Mercado Pago o por transferencia; vuelve al pedido con el link con llave (k).
   const guest = isGuest(claims);
   const { eventId, photographerUid, photoIds, method, contact, src } = await req.json().catch(() => ({}));
   const source = ['whatsapp', 'instagram', 'facebook', 'google', 'link', 'sitio', 'directo'].includes(src) ? src : (src ? 'otro' : '');
@@ -37,7 +37,6 @@ export async function checkout(req, env) {
   const contactEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cEmail) ? cEmail : '';
   const contactWa = waDigits(contact?.whatsapp);
   const waOptIn = !!(contactWa && contact?.waOk);
-  if (guest && method === 'transfer') throw httpError(403, 'Para pagar por transferencia ingresá con tu cuenta (Google o email).');
   const ids = [...new Set(Array.isArray(photoIds) ? photoIds : [])];
   if (!ID_RE.test(eventId || '') || !ID_RE.test(photographerUid || '') || !ids.length || ids.length > MAX_ITEMS || !ids.every(i => ID_RE.test(i))) {
     throw httpError(400, 'Pedido inválido');
@@ -65,7 +64,11 @@ export async function checkout(req, env) {
   // Por transferencia no hay comisión de Mercado Pago: la tasa de servicio es solo la de la plataforma.
   const t = computeTotals({ ...splitPhotos(photos, set.price), price: set.price, packs: set.packs, feeMode: set.feeMode, feePercent: feePercentFor(ph, settings) + bibFeeFor(set, settings),
     mpPercent: method === 'transfer' ? 0 : mpPercentFor(ph, settings) });
-  if (method === 'transfer') return json(await createTransferOrder(env, { claims, ev, ph, settings, photos, t, ids, photographerUid, eventId, orderId: newId() }));
+  if (method === 'transfer') {
+    const r = await createTransferOrder(env, { claims, ev, ph, settings, photos, t, ids, photographerUid, eventId, orderId: newId(),
+      guest, source, buyerEmail: claims.email || contactEmail, buyerPhone: contactWa || claims.phone_number || '', waOptIn });
+    return json({ ...r, k: await orderKey(env, r.orderId) });
+  }
   // Mismo comprador, mismas fotos y mismo total con un pago todavía abierto: se reusa (evita pagar dos veces lo mismo).
   const key = [...ids].sort().join(',');
   const open = (await adminQuery(env, 'orders', { filters: [['buyerUid', '==', claims.sub], ['status', '==', 'pending']], limit: 30 }))

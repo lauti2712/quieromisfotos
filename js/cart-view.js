@@ -5,7 +5,7 @@ import { cart } from './cart.js';
 import { computeTotals, bestPrice, splitPhotos } from './pricing.js';
 import { loadSettings, setForSale, feePercentFor, planOf, setUntil, GRACE_DAYS } from './data.js';
 import { mpPercentFor, bibFeeFor, transferPlanOk } from './plans-core.js';
-import { currentUser, requireLogin, buyerSession } from './account.js';
+import { currentUser, buyerSession } from './account.js';
 import { apiPost } from './api.js';
 import { saveRecentOrder } from './recent-orders.js';
 import { trackFunnel, sessionSource } from './stats.js';
@@ -84,26 +84,12 @@ export async function renderCart(app) {
   };
   $('#ct-box', app).addEventListener('change', () => trackFunnel('contact'), { once: true });
 
-  let waitingLogin = false;
   $$('[data-pay]', app).forEach(b => b.onclick = async () => {
     const g = groups.find(x => x.key === b.dataset.pay);
     const transfer = b.dataset.method === 'transfer';
     const contact = readContact();
     if (!contact) return;
     trackFunnel('pay');
-    // Transferencia: hace falta una cuenta (para seguir el pedido). Se pide recién acá y después sigue solo.
-    if (transfer && !currentUser()) {
-      if (waitingLogin) return;
-      waitingLogin = true;
-      try {
-        const logged = requireLogin('Para pagar por transferencia ingresá con tu cuenta (Google o email). Después seguís directo al alias del fotógrafo.');
-        // Si cierra la ventana sin ingresar, no sigue (y el botón vuelve a andar).
-        const dlg = document.querySelector('dialog.login');
-        const closed = new Promise(res => dlg ? dlg.addEventListener('close', () => setTimeout(res, 1500), { once: true }) : null);
-        await Promise.race([logged, closed]);
-      } finally { waitingLogin = false; }
-      if (!currentUser()) return; // (si el carrito se redibujó al ingresar, igual sigue con este pedido)
-    }
     b.disabled = true; b.textContent = transfer ? 'Preparando…' : 'Preparando el pago…';
     try {
       await buyerSession(); // sin cuenta: compra como invitado
@@ -113,7 +99,7 @@ export async function renderCart(app) {
       });
       // El link del pedido queda guardado en este dispositivo: vuelve aunque cierre Mercado Pago o el pago tarde.
       saveRecentOrder({ id: r.orderId, k: r.k, ev: g.ev?.name || '', total: r.total || 0 });
-      if (r.transfer) location.hash = `#/pedido/${r.orderId}`;
+      if (r.transfer) location.hash = `#/pedido/${r.orderId}${r.k && !currentUser() ? `?k=${r.k}` : ''}`;
       else location.href = r.initPoint;
     } catch (e) {
       b.disabled = false; b.textContent = 'Reintentar pago';
@@ -172,7 +158,7 @@ function groupHtml(g, settings) {
         ${g.ev.demo
           ? `<button class="btn primary" disabled>Pagar ${fmtMoney(t.total)}</button>`
           : `<div class="notice ok small" style="margin:0;width:100%">💳 <strong>No necesitás cuenta de Mercado Pago:</strong> podés pagar con tarjeta de crédito o débito. En la pantalla de Mercado Pago elegí la tarjeta y completá los datos.</div>
-             <span class="muted small">Pagás con Mercado Pago: tarjeta, débito o dinero en cuenta${transferOk(g.ph, settings) ? `, o por transferencia al alias del fotógrafo${currentUser() ? '' : ' (te pide ingresar con tu cuenta)'}` : ''}. Al pagar aceptás los <a href="terminos/" target="_blank">términos</a>.</span>
+             <span class="muted small">Pagás con Mercado Pago: tarjeta, débito o dinero en cuenta${transferOk(g.ph, settings) ? ', o por transferencia al alias del fotógrafo' : ''}. Al pagar aceptás los <a href="terminos/" target="_blank">términos</a>.</span>
              ${transferOk(g.ph, settings) ? `<button class="btn" data-pay="${g.key}" data-method="transfer">🏦 Pagar por transferencia${tT.total < t.total ? ` ${fmtMoney(tT.total)}` : ''}</button>` : ''}
              <button class="btn primary" data-pay="${g.key}">Pagar ${fmtMoney(t.total)}</button>`}
       </div>
