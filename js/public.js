@@ -40,6 +40,33 @@ const PAGE = 24;
 maybeShowIntro();
 initRefresh();
 initTheme();
+initWaNotice();
+
+// Antes de abrir NUESTRO WhatsApp aclaramos que somos la plataforma, no los fotógrafos
+// (la gente nos escribía pidiendo fotos como si las hubiéramos sacado nosotros).
+function initWaNotice() {
+  document.addEventListener('click', e => {
+    const a = e.target.closest?.('a[href*="wa.me/5493424856528"]');
+    if (!a || a.dataset.waOk) return;
+    e.preventDefault();
+    const dlg = document.createElement('dialog');
+    dlg.className = 'wa-notice';
+    dlg.innerHTML = `
+      <div class="dlg-head"><h2>Antes de escribirnos</h2></div>
+      <div class="dlg-body">
+        <p style="margin:0"><strong>Quiero Mis Fotos es una plataforma intermediaria</strong> entre los fotógrafos y sus clientes. <strong>No somos los fotógrafos</strong>: no sacamos las fotos ni tenemos las de ningún evento.</p>
+        <p style="margin:0">Si buscás tus fotos o querés pedirle algo a un fotógrafo, escribile directamente a él desde su perfil o el álbum del evento.</p>
+        <p class="muted small" style="margin:0">Por WhatsApp te ayudamos con problemas de pago o descarga en la plataforma, o si querés dejarnos una sugerencia.</p>
+      </div>
+      <div class="dlg-foot"><button class="btn" data-x>Volver</button><a class="btn primary" target="_blank" rel="noopener" data-wa-ok="1" href="${esc(a.href)}">Entendido, escribir</a></div>`;
+    document.body.appendChild(dlg);
+    const close = () => { dlg.close(); dlg.remove(); };
+    dlg.querySelector('[data-x]').onclick = close;
+    dlg.querySelector('[data-wa-ok]').addEventListener('click', () => setTimeout(close, 0));
+    dlg.addEventListener('cancel', e2 => { e2.preventDefault(); close(); });
+    dlg.showModal();
+  });
+}
 // El directorio de fotógrafos se muestra en el menú solo si el superadmin lo activa (Plataforma).
 loadSettings().then(st => document.querySelectorAll('[data-dir-link]').forEach(a => { a.hidden = !st.showDirectory; })).catch(() => {});
 window.addEventListener('hashchange', route);
