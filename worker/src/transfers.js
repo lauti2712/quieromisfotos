@@ -28,7 +28,7 @@ export function transferAllowed(ph, st) {
 }
 
 // Pedido por transferencia (lo llama checkout después de validar fotos y precios).
-export async function createTransferOrder(env, { claims, ev, ph, settings, photos, t, ids, photographerUid, eventId, orderId }) {
+export async function createTransferOrder(env, { claims, ev, ph, settings, photos, t, ids, photographerUid, eventId, orderId, guest, source, buyerEmail, buyerPhone, waOptIn }) {
   if (!transferAllowed(ph, settings)) throw httpError(409, 'Este fotógrafo no recibe pagos por transferencia');
   const pending = await adminQuery(env, 'orders', { filters: [['photographerUid', '==', photographerUid], ['payMethod', '==', 'transfer'], ['status', '==', 'pending']], limit: 300 });
   // Mismo comprador y mismas fotos con una transferencia todavía pendiente: se reusa.
@@ -52,9 +52,11 @@ export async function createTransferOrder(env, { claims, ev, ph, settings, photo
     payMethod: 'transfer', transferAmount: (cents(t.total) + c) / 100,
     transferAlias: String(ph.transferAlias).trim(), transferHolder: String(ph.transferHolder || '').trim(),
     transferExpiresAt: new Date(now.getTime() + PAY_HOURS * 3600_000),
+    ...(guest ? { buyerGuest: true } : {}), ...(source ? { src: source } : {}),
   };
   await adminSet(env, `orders/${orderId}`, order, { mustNotExist: true });
-  await adminSet(env, `orderPrivate/${orderId}`, { buyerUid: claims.sub, buyerEmail: claims.email, buyerName: claims.name || '', createdAt: now });
+  await adminSet(env, `orderPrivate/${orderId}`, { buyerUid: claims.sub, buyerEmail: buyerEmail || claims.email || '', ...(buyerPhone ? { buyerPhone } : {}),
+    ...(waOptIn ? { waOptIn: true } : {}), buyerName: claims.name || '', createdAt: now });
   return { orderId, transfer: true };
 }
 
