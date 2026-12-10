@@ -4,7 +4,7 @@ import { $, $$, esc, fmtMoney, fmtDate, toast, errMsg, waNumber } from './util.j
 import { cart } from './cart.js';
 import { computeTotals, bestPrice, splitPhotos } from './pricing.js';
 import { loadSettings, setForSale, feePercentFor, planOf, setUntil, GRACE_DAYS } from './data.js';
-import { mpPercentFor, bibFeeFor } from './plans-core.js';
+import { mpPercentFor, bibFeeFor, transferPlanOk } from './plans-core.js';
 import { currentUser, requireLogin, buyerSession } from './account.js';
 import { apiPost } from './api.js';
 import { saveRecentOrder } from './recent-orders.js';
@@ -187,9 +187,10 @@ function availableUntil(set) {
 }
 export const MP_SECURE = '<span class="mp-secure">🔒 Pago seguro con <strong>Mercado Pago</strong></span>';
 
-// Cobro por transferencia: lo habilita el fotógrafo, su plan tiene que estar entre los elegidos en Plataforma y el superadmin no se lo bloqueó.
+// Cobro por transferencia: lo habilita el fotógrafo, su plan tiene que estar entre los elegidos en Plataforma (o lo conserva de antes,
+// transferKeep) y el superadmin no se lo bloqueó. Misma regla que el servidor (transfers.js → transferAllowed).
 function transferOk(ph, settings) {
-  return !!(ph?.transferOn && ph.transferAlias && !ph.transferBlocked && (settings.transfer?.plans || []).includes(planOf(ph)));
+  return !!(ph?.transferOn && ph.transferAlias && !ph.transferBlocked && transferPlanOk(ph, settings));
 }
 
 // Sugerencia: si agregando pocas fotos se llega a un pack que cuesta casi lo mismo.
