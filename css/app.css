@@ -836,6 +836,7 @@ dialog.howto-dlg { padding: 0; max-width: min(440px, calc(100vw - 32px)); }
    aparece el aviso de derechos con la opción de comprarla (gallery.js). Disuade; no impide una captura. */
 .g-item img, .lightbox.lb-protect #lb-img { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
 dialog.protect-dlg { padding: 0; max-width: min(420px, calc(100vw - 32px)); }
+dialog.wa-notice { max-width: min(440px, calc(100vw - 32px)); }
 
 /* Visor: la foto no recibe el puntero (los gestos van al escenario), así "Guardar imagen" no la toma. */
 .lightbox.lb-protect #lb-img { pointer-events: none; }
