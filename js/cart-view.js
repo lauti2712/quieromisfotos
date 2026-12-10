@@ -150,18 +150,33 @@ function groupHtml(g, settings) {
       </div>
       ${tip ? `<div class="notice small">💡 ${tip}</div>` : ''}
       <div class="cart-assure small">
-        <span>⚡ <strong>Descarga inmediata</strong> en alta calidad, sin marca de agua${availableUntil(g.set) ? `. Disponibles hasta el ${esc(fmtDate(availableUntil(g.set)))}` : ''}.</span>
-        <span>${MP_SECURE}</span>
+        <span>⚡ Fotos en <strong>alta calidad, sin marca de agua</strong>${availableUntil(g.set) ? `, para descargar hasta el ${esc(fmtDate(availableUntil(g.set)))}` : ''}.</span>
       </div>
       ${g.ev.demo ? '<div class="notice warn small">👀 Son fotos de un evento de ejemplo: no se pueden comprar.</div>' : ''}
-      <div class="row end">
-        ${g.ev.demo
-          ? `<button class="btn primary" disabled>Pagar ${fmtMoney(t.total)}</button>`
-          : `<div class="notice ok small" style="margin:0;width:100%">💳 <strong>No necesitás cuenta de Mercado Pago:</strong> podés pagar con tarjeta de crédito o débito. En la pantalla de Mercado Pago elegí la tarjeta y completá los datos.</div>
-             <span class="muted small">Pagás con Mercado Pago: tarjeta, débito o dinero en cuenta${transferOk(g.ph, settings) ? ', o por transferencia al alias del fotógrafo' : ''}. Al pagar aceptás los <a href="terminos/" target="_blank">términos</a>.</span>
-             ${transferOk(g.ph, settings) ? `<button class="btn" data-pay="${g.key}" data-method="transfer">🏦 Pagar por transferencia${tT.total < t.total ? ` ${fmtMoney(tT.total)}` : ''}</button>` : ''}
-             <button class="btn primary" data-pay="${g.key}">Pagar ${fmtMoney(t.total)}</button>`}
-      </div>
+      ${g.ev.demo
+        ? `<div class="row end"><button class="btn primary" disabled>Pagar ${fmtMoney(t.total)}</button></div>`
+        : `<div class="pay-title">¿Cómo querés pagar?</div>
+           <div class="pay-choice${transferOk(g.ph, settings) ? '' : ' one'}">
+             <div class="pay-opt">
+               <div class="pay-opt-head"><span class="pay-ico">💳</span><div><strong>Mercado Pago</strong><div class="muted small">Tarjeta de crédito, débito o dinero en cuenta</div></div></div>
+               <ul class="pay-pts small">
+                 <li>✅ <strong>No necesitás cuenta</strong> de Mercado Pago: elegís la tarjeta y completás los datos</li>
+                 <li>⚡ Descargás las fotos <strong>al instante</strong></li>
+                 <li>${MP_SECURE}</li>
+               </ul>
+               <button class="btn primary block" data-pay="${g.key}">Pagar ${fmtMoney(t.total)} con Mercado Pago</button>
+             </div>
+             ${transferOk(g.ph, settings) ? `<div class="pay-opt">
+               <div class="pay-opt-head"><span class="pay-ico">🏦</span><div><strong>Transferencia bancaria</strong><div class="muted small">Desde cualquier banco o billetera virtual</div></div></div>
+               <ul class="pay-pts small">
+                 <li>📋 Te mostramos el <strong>alias</strong> y el monto exacto a transferir</li>
+                 <li>⏱️ Las fotos se liberan <strong>cuando se acredita</strong> la transferencia</li>
+                 ${tT.total < t.total ? `<li>💸 <strong>Pagás ${fmtMoney(t.total - tT.total)} menos</strong></li>` : ''}
+               </ul>
+               <button class="btn primary block" data-pay="${g.key}" data-method="transfer">Pagar ${fmtMoney(tT.total)} por transferencia</button>
+             </div>` : ''}
+           </div>
+           <div class="muted small" style="text-align:center">Al pagar aceptás los <a href="terminos/" target="_blank">términos</a>.</div>`}
     </section>`;
 }
 

@@ -698,6 +698,17 @@ body:not(.with-tabbar) .up-fab { bottom: calc(16px + env(safe-area-inset-bottom)
 /* Carrito: tranquilidad antes de pagar */
 .cart-assure { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; padding: 8px 10px; border-radius: 10px; background: var(--ok-soft); color: var(--text); }
 .mp-secure { white-space: nowrap; }
+.pay-title { font-weight: 800; font-size: 1.05rem; margin-top: 4px; }
+.pay-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pay-choice.one { grid-template-columns: 1fr; }
+@media (max-width: 640px) { .pay-choice { grid-template-columns: 1fr; } }
+.pay-opt { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 2px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.pay-opt:hover { border-color: var(--accent); }
+.pay-opt-head { display: flex; gap: 10px; align-items: center; }
+.pay-opt-head strong { font-size: 1.05rem; }
+.pay-ico { font-size: 1.7rem; line-height: 1; }
+.pay-pts { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; flex: 1; }
+.pay-opt .btn.block { width: 100%; justify-content: center; }
 /* Transferencia: monto grande con los centavos resaltados */
 .tr-amount { display: grid; justify-items: center; gap: 4px; padding: 10px; border-radius: 12px; background: var(--accent-soft); color: var(--text); text-align: center; }
 .tr-amount > strong { font-size: 2.2rem; line-height: 1.1; letter-spacing: -.5px; }
