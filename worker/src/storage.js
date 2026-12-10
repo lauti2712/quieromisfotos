@@ -14,7 +14,9 @@ import { keepSamples, SAMPLE_COUNT } from './samples.js';
 
 const GRACE_DAYS = 7;
 
-export async function scanStorage(env) {
+// manual: "Recalcular" desde el panel. Solo mide, retiene y limpia: los avisos (vencimientos, seguidores) y las muestras
+// quedan para el cron. El plan gratis permite 50 pedidos por ejecución y cada aviso son varios.
+export async function scanStorage(env, { manual = false } = {}) {
   const sets = {};      // "eid/uid" -> { pub, priv, n, keys (originales), objs }
   const profiles = {};  // uid -> bytes (avatar, logo, portfolio)
   const profileObjs = {}, coverObjs = {}; // para la limpieza de archivos sueltos
@@ -95,22 +97,22 @@ export async function scanStorage(env) {
     for (let j = 0; j < stale.length; j += 1000) await env.PRIVATE.delete(stale.slice(j, j + 1000));
   }
   // Álbumes vencidos: quedan 10 fotos de muestra (las recién borradas y, de a 3 por día, las que se borraron antes).
-  if (deleting) {
+  if (deleting && !manual) {
     const todo = ids.filter((id, i) => !docs[i]?.delivery && (sets[id].deleted || (docs[i]?.originalsDeleted && !docs[i].samplesKept && (docs[i].photoCount || 0) > SAMPLE_COUNT)));
     let old = 0;
     for (const id of todo) {
-      if (!sets[id].deleted && ++old > 3) continue;
+      if (++old > 2) continue; // de a 2 por día (cada una son varios pedidos)
       const [eid, uid] = id.split('/');
       await keepSamples(env, eid, uid).catch(e => console.error('muestras', id, e));
     }
   }
-  const warnUpd = await sendWarnings(env, warnings).catch(e => { console.error('avisos', e); return {}; });
+  const warnUpd = manual ? {} : await sendWarnings(env, warnings).catch(e => { console.error('avisos', e); return {}; });
   // Avisos a seguidores pendientes (álbumes con menos de 20 fotos o eventos publicados después de subir).
-  // De a 3 por día como máximo (cada uno son varios pedidos); los demás quedan para el día siguiente.
+  // De a 2 por día como máximo (cada uno son varios pedidos); los demás quedan para el día siguiente.
   let followersSent = 0;
   for (const [i, id] of ids.entries()) {
     const set = docs[i];
-    if (followersSent >= 3) break;
+    if (manual || followersSent >= 2) break;
     if (!set || set.followersNotifiedAt || !(set.photoCount > 0) || set.originalsDeleted) continue;
     const [eid, uid] = id.split('/');
     followersSent++;
@@ -163,15 +165,16 @@ export async function scanRequest(req, env) {
   if (!idToken) throw httpError(401, 'Falta autenticación');
   const c = await verifyIdToken(idToken, env);
   if (!isSuperadmin(c)) throw httpError(403, 'Solo superadmin');
-  const s = await scanStorage(env);
+  const s = await scanStorage(env, { manual: true });
   return json({ ok: true, total: s.total, objects: s.objects });
 }
 
 // Envía los avisos de vencimiento y devuelve los campos a marcar en cada set (para no repetirlos).
 async function sendWarnings(env, warnings) {
   const out = {};
-  // Máximo 10 avisos por día (el aviso de vencimiento se repite 3 días seguidos, así que los que quedan salen al otro día).
-  warnings = warnings.slice(0, 10);
+  // Máximo 5 avisos por día (cada uno son 2-4 pedidos y hay un tope de 50 por ejecución). El de vencimiento tiene 3 días
+  // de ventana, así que los que no entran salen al día siguiente. Primero los de borrado (más urgentes).
+  warnings = warnings.sort((a, b) => (a.type === 'delete' ? 0 : 1) - (b.type === 'delete' ? 0 : 1)).slice(0, 5);
   if (!warnings.length) return out;
   const evs = await adminGetMany(env, [...new Set(warnings.map(w => w.id.split('/')[0]))].map(e => `events/${e}`));
   const name = Object.fromEntries(evs.filter(Boolean).map(e => [e.id, e.name || 'tu evento']));

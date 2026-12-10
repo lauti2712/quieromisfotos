@@ -131,6 +131,9 @@ export default {
       // Sábados a las 7 (Argentina): resumen semanal a los fotógrafos que vendieron.
       if (event.scheduledTime >= PH_WEEKLY_EXTRA.from && event.scheduledTime < PH_WEEKLY_EXTRA.to) { ctx.waitUntil(phWeeklyCron(env, Date.now(), PH_WEEKLY_EXTRA.range).catch(e => console.error('resumen fotógrafos extra', e))); return; }
       if (isPhWeeklyTick(event.scheduledTime)) { ctx.waitUntil(phWeeklyCron(env).catch(e => console.error('resumen fotógrafos', e))); return; }
+      // Todos los días a las 06:30 (Argentina): dominios pendientes y aviso de costos.
+      { const d = new Date(event.scheduledTime); if (d.getUTCHours() === 9 && d.getUTCMinutes() >= 30 && d.getUTCMinutes() < 35) {
+        ctx.waitUntil(Promise.all([checkPendingDomains(env).catch(e => console.error('dominios', e)), checkCosts(env).catch(e => console.error('costos', e))])); return; } }
       if (isOnboardingTick(event.scheduledTime)) { ctx.waitUntil(onboardingCron(env).catch(e => console.error('onboarding', e))); return; }
       ctx.waitUntil(matchPendingTransfers(env).catch(e => console.error('transferencias', e)));
       // Cada 15 minutos: recordatorio de compras sin terminar (mail y WhatsApp).
@@ -141,10 +144,8 @@ export default {
         .then(sent => (sent > 5 ? null : syncDueSubscriptions(env))).catch(e => console.error('subs', e)));
       return;
     }
-    ctx.waitUntil(scanStorage(env).finally(() => Promise.all([
-      checkPendingDomains(env).catch(e => console.error('dominios', e)),
-      checkCosts(env).catch(e => console.error('costos', e)),
-    ])));
+    // Solo el recálculo: los costos y los dominios van en otro tic (06:30) para no sumar pedidos a esta ejecución.
+    ctx.waitUntil(scanStorage(env).catch(e => console.error('almacenamiento', e)));
   },
 };
 
