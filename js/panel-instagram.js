@@ -5,7 +5,7 @@
 //   - Lo generado queda guardado en igPosts/{eventId}_{uid} (paleta y fotos elegidas): al volver se ve igual.
 //   - "Marcar como subido" registra la fecha y (opcional) le avisa al fotógrafo para que lo comparta.
 import { db, collection, getDocs, getDoc, doc, query, where, orderBy, limit, setDoc, updateDoc, serverTimestamp } from './fb.js';
-import { $, $$, esc, toast, errMsg, fmtDate, searchTokens } from './util.js';
+import { $, $$, esc, toast, errMsg, fmtDate, searchTokens, parseHash } from './util.js';
 import { igHandle } from './text-core.js';
 import { loadTaxonomy } from './data.js';
 import { apiPost } from './api.js';
@@ -73,7 +73,18 @@ export async function viewAdminInstagram(view) {
       openBuilder(rows[i], $(`[data-igout="${i}"]`, view), b, { posts, onTitle: name => { $(`[data-igname="${i}"]`, view).textContent = name; } });
     });
   };
+  // Viene del aviso de álbum nuevo (#/admin/instagram?a={eid}_{uid}): se abre ese álbum directo.
+  const want = parseHash().query.get('a');
+  const target = want && all.find(r => postId(r.ev.id, r.uid) === want);
+  if (target && isPosted(target)) igFilter = 'all';
   draw();
+  if (want && !target) toast('Ese álbum todavía no está publicado o no tiene fotos visibles.');
+  if (target) {
+    const rows = all.filter(r => igFilter === 'all' || (igFilter === 'done' ? isPosted(r) : !isPosted(r)));
+    const btn = $(`[data-ig="${rows.indexOf(target)}"]`, view);
+    btn?.click();
+    btn?.closest('.card')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
 }
 
 const igOf = u => igHandle(u?.socials?.instagram);
