@@ -619,9 +619,28 @@ async function drawAlerts() {
       text: `🔙 Botón de arrepentimiento — código ${d.id.slice(0, 8).toUpperCase()}: ${d.data().name} <${d.data().email}>${d.data().orderRef ? `, pedido ${d.data().orderRef}` : ''}${d.data().reason ? `. Motivo: ${d.data().reason}` : ''}. Responder dentro de las 24 h.` })),
     ...(snap?.docs || []).map(d => ({ id: d.id, coll: 'alerts', ...d.data() })),
   ];
-  box.innerHTML = list.length ? `<div class="notice danger stack" style="max-width:1200px;margin:12px auto 0">
+  // Altas aprobadas solas: se pintan según lo que ya hizo el fotógrafo (verde = vendió, amarillo = tiene álbum público).
+  const altas = list.filter(a => a.type === 'alta' && a.ref);
+  const act = new Map(await Promise.all(altas.map(async a => {
+    const [es, ss] = await Promise.all([
+      getDocs(query(collection(db, 'events'), where('photographerUids', 'array-contains', a.ref), limit(50))).catch(() => null),
+      getDocs(query(collection(db, 'salesStats'), where('photographerUid', '==', a.ref))).catch(() => null),
+    ]);
+    const pub = (es?.docs || []).map(d => d.data()).filter(e => e.status === 'published' && !e.private && !e.delivery && (e.photoCount || 0) > 0).length;
+    const sold = (ss?.docs || []).reduce((t, d) => t + (d.data().soldPhotos || 0), 0);
+    return [a.id, { pub, sold }];
+  })));
+  const tone = a => { const x = act.get(a.id); return !x ? 'danger' : x.sold ? 'ok' : x.pub ? 'warn' : 'danger'; };
+  const badge = a => {
+    const x = act.get(a.id);
+    if (!x) return '';
+    const bits = [x.pub ? `📁 ${x.pub} álbum${x.pub === 1 ? '' : 'es'} público${x.pub === 1 ? '' : 's'}` : '📁 Sin álbumes públicos', x.sold ? `🛒 ${x.sold} foto${x.sold === 1 ? '' : 's'} vendida${x.sold === 1 ? '' : 's'}` : '🛒 Sin ventas'];
+    return ` <strong>(${bits.join(' · ')})</strong>`;
+  };
+  box.innerHTML = list.length ? `<div class="card stack" style="max-width:1200px;margin:12px auto 0;gap:8px">
     <strong>⚠️ ${list.length} alerta${list.length > 1 ? 's' : ''} para revisar</strong>
-    ${list.map(a => `<div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px"><span class="small">${esc(fmtTs(a.createdAt))} · ${esc(a.text)}${a.coll === 'cancelRequests' ? `<span class="stack" style="gap:4px;margin-top:6px" data-cx="${esc(a.id)}"><span class="muted">Buscando las compras de este cliente…</span></span>` : ''}</span><button class="btn sm" data-alert="${esc(a.id)}" data-coll="${a.coll}">Resuelta</button></div>`).join('')}
+    ${altas.length ? '<span class="muted small" style="margin-top:-4px">🟢 ya vendió · 🟡 tiene álbum público · 🔴 todavía nada</span>' : ''}
+    ${list.map(a => `<div class="notice ${tone(a)} row" style="justify-content:space-between;align-items:flex-start;gap:8px;margin:0"><span class="small">${esc(fmtTs(a.createdAt))} · ${esc(a.text)}${badge(a)}${a.coll === 'cancelRequests' ? `<span class="stack" style="gap:4px;margin-top:6px" data-cx="${esc(a.id)}"><span class="muted">Buscando las compras de este cliente…</span></span>` : ''}</span><button class="btn sm" data-alert="${esc(a.id)}" data-coll="${a.coll}">Resuelta</button></div>`).join('')}
   </div>` : '';
   (cx?.docs || []).forEach(d => cancelInfo(d.data()).then(h => { const el = box.querySelector(`[data-cx="${d.id}"]`); if (el) el.innerHTML = h; },
     e => { const el = box.querySelector(`[data-cx="${d.id}"]`); if (el) el.innerHTML = `<span class="muted">No se pudieron buscar las compras: ${esc(errMsg(e))}</span>`; }));
