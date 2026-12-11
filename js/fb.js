@@ -53,3 +53,24 @@ export const STAGING = /^prueba\./.test(location.hostname);
 if (STAGING) {
   document.body.insertAdjacentHTML('afterbegin', '<div class="staging-bar">🧪 SITIO DE PRUEBA · estos cambios todavía no están en el sitio oficial · los datos y los pagos SÍ son reales</div>');
 }
+
+// "Ver como el fotógrafo" (superadmin): el panel se muestra con los datos del fotógrafo en SOLO LECTURA.
+// Toda escritura a Firestore (y los pedidos al Worker, ver api.js) se corta acá, así no se toca nada sin querer.
+import * as fs from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-lite.js';
+let readOnly = false;
+export const setReadOnly = v => { readOnly = !!v; };
+export const isReadOnly = () => readOnly;
+const RO_MSG = '👁️ Estás viendo como el fotógrafo: es solo lectura, no se guardan cambios.';
+export const readOnlyError = () => Object.assign(new Error(RO_MSG), { readOnly: true });
+const guard = fn => (...a) => (readOnly ? Promise.reject(readOnlyError()) : fn(...a));
+export const setDoc = guard(fs.setDoc);
+export const updateDoc = guard(fs.updateDoc);
+export const deleteDoc = guard(fs.deleteDoc);
+export const addDoc = guard(fs.addDoc);
+export const runTransaction = guard(fs.runTransaction);
+export const writeBatch = (...a) => {
+  const b = fs.writeBatch(...a);
+  const commit = b.commit.bind(b);
+  b.commit = () => (readOnly ? Promise.reject(readOnlyError()) : commit());
+  return b;
+};

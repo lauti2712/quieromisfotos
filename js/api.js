@@ -1,5 +1,6 @@
 // Cliente de la API (Cloudflare Worker).
-import { auth } from './fb.js';
+import { auth, isReadOnly, readOnlyError } from './fb.js';
+const roCheck = () => { if (isReadOnly()) throw readOnlyError(); };
 
 export const API_BASE = location.hostname === 'localhost'
   ? 'http://localhost:8787'
@@ -9,6 +10,7 @@ const sessions = new Map(); // eventId|'' -> { token, exp, publicBase }
 
 // team: uid de la empresa cuando sube un colaborador del plan Empresas (sube al álbum de la empresa).
 export async function uploadSession(eventId = null, team = '') {
+  roCheck();
   const key = `${eventId || ''}|${team || ''}`;
   const s = sessions.get(key);
   if (s && s.exp - 300 > Date.now() / 1000) return s;
@@ -49,6 +51,7 @@ export function putBlob(path, blob, token, onProgress) {
 
 // POST JSON con el token de subida (registrar o borrar fotos de un álbum).
 export async function postWithToken(path, body, token) {
+  roCheck();
   const res = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
     headers: { 'X-Upload-Token': token, 'Content-Type': 'application/json' },
@@ -60,6 +63,7 @@ export async function postWithToken(path, body, token) {
 }
 
 export async function apiDelete(path, token) {
+  roCheck();
   const res = await fetch(`${API_BASE}${path}`, { method: 'DELETE', headers: { 'X-Upload-Token': token } });
   if (!res.ok) {
     const d = await res.json().catch(() => ({}));
@@ -80,6 +84,7 @@ export async function deleteAsset(key) {
 
 // POST JSON autenticado con el usuario actual. Devuelve el JSON o lanza Error con el mensaje del servidor.
 export async function apiPost(path, body = {}) {
+  roCheck();
   const idToken = await auth.currentUser.getIdToken();
   const res = await fetch(`${API_BASE}${path}`, {
     method: 'POST',

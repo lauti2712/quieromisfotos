@@ -6,7 +6,7 @@ import {
   onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signInWithEmailAndPassword,
   createUserWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut, updateProfile,
   RecaptchaVerifier, signInWithPhoneNumber,
-  collectionGroup,
+  collectionGroup, setReadOnly,
 } from './fb.js';
 import {
   $, $$, esc, inAppNotice, bindInAppNotice, slugify, SLUG_RE, searchTokens, fmtMoney, fmtDate, fmtTs, todayIso, parseHash,
@@ -108,12 +108,21 @@ onAuthStateChanged(auth, async user => {
   $('#who').textContent = user ? (user.displayName || user.email || user.phoneNumber || '') : '';
   if (!user) { S.profile = null; return renderLogin(); }
   S.isSuper = user.email === SUPERADMIN_EMAIL && user.emailVerified;
+  // 👁️ Ver como el fotógrafo (solo el superadmin, en esta pestaña): el panel usa su uid y no guarda nada.
+  const viewAs = S.isSuper ? sessionStorage.getItem(VIEW_AS_KEY) : null;
+  if (S.isSuper && !viewAs) S.viewAs = null;
+  if (viewAs) {
+    S.viewAs = viewAs;
+    S.isSuper = false;
+    S.user = { uid: viewAs, email: '', emailVerified: true, displayName: '', phoneNumber: '', providerData: [{ providerId: 'google.com' }], reload: async () => {} };
+    setReadOnly(true);
+  }
   root.innerHTML = '<div class="spinner"></div>';
   try {
     // Todo a la vez: cada pedido es un viaje a Firestore.
     const [snap, settings, tax, teams] = await Promise.all([
-      getDoc(doc(db, 'users', user.uid)), loadSettings(), loadTaxonomy(true),
-      loadMyTeams(user.uid), // empresas de las que es colaborador (plan Empresas)
+      getDoc(doc(db, 'users', S.user.uid)), loadSettings(), loadTaxonomy(true),
+      loadMyTeams(S.user.uid), // empresas de las que es colaborador (plan Empresas)
     ]);
     S.profile = snap.exists() ? snap.data() : null;
     S.settings = settings;
@@ -122,6 +131,14 @@ onAuthStateChanged(auth, async user => {
     if (S.isSuper) await seedPlatform();
   } catch (e) {
     root.innerHTML = `<div class="container"><div class="notice danger">${esc(errMsg(e))}</div></div>`;
+    return;
+  }
+  if (S.viewAs) {
+    if (!S.profile) { sessionStorage.removeItem(VIEW_AS_KEY); location.reload(); return; }
+    $('#who').textContent = `👁️ ${S.profile.displayName || 'Fotógrafo'}`;
+    viewAsBar();
+    updateRolePill();
+    renderShell();
     return;
   }
   if (!S.profile) return renderOnboarding();
@@ -135,6 +152,25 @@ onAuthStateChanged(auth, async user => {
 });
 
 $('#logout').addEventListener('click', () => signOut(auth));
+
+// ---------------------------------------------------------------- 👁️ ver como el fotógrafo
+// Se entra desde 👥 Fotógrafos (abre otra pestaña con panel.html?vercomo={uid}). Vale solo para esa pestaña.
+const VIEW_AS_KEY = 'qmf-viewas';
+{
+  const q = new URLSearchParams(location.search);
+  if (q.has('vercomo')) {
+    const v = q.get('vercomo');
+    if (/^[A-Za-z0-9]{10,40}$/.test(v)) sessionStorage.setItem(VIEW_AS_KEY, v); else sessionStorage.removeItem(VIEW_AS_KEY);
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
+}
+function viewAsBar() {
+  if ($('#viewas-bar')) return;
+  document.body.insertAdjacentHTML('afterbegin', `<div id="viewas-bar" class="viewas-bar">👁️ Estás viendo el panel como <strong>${esc(S.profile.displayName || 'el fotógrafo')}</strong> · solo lectura, no se guarda nada <button class="btn sm" id="viewas-exit">Salir</button></div>`);
+  $('#viewas-exit').onclick = () => { sessionStorage.removeItem(VIEW_AS_KEY); location.href = `panel.html#/admin/fotografos`; };
+}
+// Cualquier intento de guardar en este modo: aviso claro en vez de un error raro.
+window.addEventListener('unhandledrejection', e => { if (e.reason?.readOnly) { e.preventDefault(); toast(e.reason.message, 'error'); } });
 
 // Botón del header "Ver mi perfil público" (solo si el perfil está publicado).
 function updatePublicProfileBtn() {
@@ -2967,6 +3003,7 @@ async function viewAdminPhotographers() {
         </div>
         <div class="row" style="flex:none">
           ${u.status === 'pending' ? `<button class="btn sm ok" data-st="approved" data-uid="${u.uid}">Aprobar</button>` : ''}
+          <a class="btn sm" target="_blank" href="panel.html?vercomo=${encodeURIComponent(u.uid)}#/eventos" title="Abre su panel en otra pestaña, en solo lectura">👁️ Ver como el fotógrafo</a>
           <button class="btn sm" data-more="${u.uid}" aria-expanded="${open}">${open ? 'Ver menos ▴' : 'Ver más ▾'}</button>
         </div>
       </div>
