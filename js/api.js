@@ -83,8 +83,10 @@ export async function deleteAsset(key) {
 }
 
 // POST JSON autenticado con el usuario actual. Devuelve el JSON o lanza Error con el mensaje del servidor.
+// En "ver como" solo pasan los pedidos que leen sin cambiar nada (link directo y clave del álbum privado).
+const READ_ONLY_OK = /^\/delivery\/[A-Za-z0-9]+\/direct$/;
 export async function apiPost(path, body = {}) {
-  roCheck();
+  if (!READ_ONLY_OK.test(path)) roCheck();
   const idToken = await auth.currentUser.getIdToken();
   const res = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
