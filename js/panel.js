@@ -2615,9 +2615,9 @@ function drawDeliveryAccess(ev, canEdit, justSet = null) {
         <a href="${esc(url)}" target="_blank" rel="noopener" style="font-size:1.15rem;font-weight:700;word-break:break-all">${esc(url.replace('https://', ''))}</a>
         <button type="button" class="btn sm" id="dv-copy">Copiar link</button>
       </div>
-      ${justSet?.pass ? `<div class="notice ok small stack" style="margin:0;gap:6px"><span>✅ Listo. La clave es <strong style="font-size:1.05rem">${esc(justSet.pass)}</strong> — anotala: por seguridad no la vamos a poder mostrar de nuevo.</span>
+      ${justSet?.pass ? `<div class="notice ok small stack" style="margin:0;gap:6px"><span>✅ Listo. La clave es <strong style="font-size:1.05rem">${esc(justSet.pass)}</strong> — la podés volver a ver acá cuando quieras.</span>
         <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" id="dv-copy-all">📋 Copiar link y clave</button><a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(share)}">📲 Mandar por WhatsApp</a></div></div>`
-        : '<p class="muted small" style="margin:0">La clave es la que pusiste. Si no la recordás, poné una nueva.</p>'}
+        : `<div class="row small" style="gap:6px;flex-wrap:wrap;align-items:center" id="dv-pass-box"><span>🔑 Clave: <strong id="dv-pass-val">••••••</strong></span><button type="button" class="btn sm" id="dv-pass-show">👁️ Mostrar clave</button></div>`}
       <details class="stack"><summary><strong>🔗 Link directo</strong> <span class="muted small">— entra sin escribir la clave (${ev.private ? 'para mandar a quien quieras' : 'para mandarle a los novios / la familia'})</span></summary>
         <p class="muted small" style="margin:6px 0">Cualquiera que tenga este link entra sin clave: mandáselo solo a tu cliente. Si cambiás la clave, deja de funcionar.</p>
         <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" id="dv-direct">Copiar link directo</button><button type="button" class="btn sm" id="dv-direct-wa">📲 Mandar por WhatsApp</button><button type="button" class="btn sm" id="dv-open">👁️ Ver como cliente</button></div>
@@ -2629,6 +2629,16 @@ function drawDeliveryAccess(ev, canEdit, justSet = null) {
     $('#dv-copy', box).onclick = () => copy(url, 'Link copiado');
     $('#dv-copy-all', box)?.addEventListener('click', () => copy(share, 'Link y clave copiados'));
     const direct = async () => (await apiPost(`/delivery/${ev.id}/direct`)).direct;
+    $('#dv-pass-show', box)?.addEventListener('click', async e => {
+      const b = e.currentTarget; b.disabled = true;
+      try {
+        const r = await apiPost(`/delivery/${ev.id}/direct`);
+        if (!r.pass) { $('#dv-pass-box', box).innerHTML = '<span class="muted">Esta clave se creó antes de que se pudieran mostrar. Si no la recordás, poné una nueva (✏️ Cambiar link o clave) y desde ahí se va a poder ver.</span>'; return; }
+        const msg = `¡Hola! Ya están las fotos de ${ev.name} 📸\nEntrá acá: ${url}\nClave: ${r.pass}`;
+        $('#dv-pass-box', box).innerHTML = `<span>🔑 Clave: <strong style="font-size:1.05rem">${esc(r.pass)}</strong></span><button type="button" class="btn sm" id="dv-pass-copy">📋 Copiar link y clave</button><a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">📲 Mandar por WhatsApp</a>`;
+        $('#dv-pass-copy', box).onclick = () => copy(msg, 'Link y clave copiados');
+      } catch (err) { b.disabled = false; toast(errMsg(err), 'error'); }
+    });
     $('#dv-direct', box).onclick = async () => { try { await copy(await direct(), 'Link directo copiado'); } catch (e) { toast(errMsg(e), 'error'); } };
     $('#dv-direct-wa', box).onclick = async () => {
       const w = window.open('', '_blank');

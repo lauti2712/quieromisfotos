@@ -44,6 +44,27 @@ async function hashPass(env, salt, pass) {
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${salt}:${pass}`));
   return btoa(String.fromCharCode(...new Uint8Array(sig)));
 }
+// Además del HMAC (para validar), la clave se guarda CIFRADA (AES-GCM, llave derivada del secreto del Worker) para que
+// el dueño del álbum y el superadmin la puedan volver a ver. deliveryAccess no se lee desde el navegador (sin reglas).
+async function passKey(env) {
+  const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`pass-enc:${env.UPLOAD_SECRET}`));
+  return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+const b64 = u8 => btoa(String.fromCharCode(...u8));
+const unb64 = t => Uint8Array.from(atob(t), ch => ch.charCodeAt(0));
+async function encPass(env, pass) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await passKey(env), new TextEncoder().encode(pass));
+  return `${b64(iv)}.${b64(new Uint8Array(ct))}`;
+}
+async function decPass(env, enc) {
+  if (!enc) return null;
+  try {
+    const [iv, ct] = String(enc).split('.');
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, await passKey(env), unb64(ct));
+    return new TextDecoder().decode(pt);
+  } catch { return null; }
+}
 const randomSalt = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(12))));
 const randomSlug = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
 // Comparación de largo fijo (no corta en el primer carácter distinto).
@@ -105,6 +126,7 @@ export async function setAccess(req, env, eid) {
   const salt = pass != null ? randomSalt() : old.salt;
   const data = {
     eventId: eid, uid: ev.createdBy, salt, hash: pass != null ? await hashPass(env, salt, pass) : old.hash,
+    enc: pass != null ? await encPass(env, pass) : old.enc || null,
     v: (old?.v || 0) + (pass != null ? 1 : 0) || 1, fails: 0, failsAt: now, lockedUntil: null,
     createdAt: old?.createdAt || now, updatedAt: now,
   };
@@ -119,7 +141,8 @@ export async function getDirect(req, env, eid) {
   const ev = await ownDelivery(req, env, eid);
   const acc = ev.deliverySlug ? await adminGet(env, `deliveryAccess/${ev.deliverySlug}`) : null;
   if (!acc) throw httpError(409, 'Primero poné el link y la clave.');
-  return json({ url: shortUrl(env, ev.deliverySlug), direct: await directLink(env, eid, ev.deliverySlug, acc.v) });
+  // pass: la clave (solo dueño o superadmin); null si se creó antes de guardarlas cifradas.
+  return json({ url: shortUrl(env, ev.deliverySlug), direct: await directLink(env, eid, ev.deliverySlug, acc.v), pass: await decPass(env, acc.enc) });
 }
 
 // Borrar una entrega entera (fotos, versiones, originales, huellas, el álbum y el link). Va de a partes para no pasar el
