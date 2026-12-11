@@ -1633,15 +1633,67 @@ async function viewMyEvents() {
       <h1 style="margin:0">Mis álbumes</h1>
       <div class="row"><button class="btn" id="join">Sumarme a un evento</button>${deliveriesOn() ? '<button class="btn" id="new-dlv" title="Entregá a tu cliente un trabajo que ya cobraste, sin marca de agua">📦 Entrega privada</button>' : ''}<button class="btn primary" id="new">＋ Álbum nuevo</button></div>
     </div>
-    ${evs.length ? (([open, hist]) => `${open.length ? `<div class="events-grid">${open.map(ev => panelEventCard(ev)).join('')}</div>` : '<div class="card"><div class="empty">No tenés álbumes abiertos. Creá uno nuevo para subir fotos.</div></div>'}
+    ${evs.length ? (([open, hist]) => `${open.length ? `<div class="events-grid">${open.map(ev => withDel(ev, panelEventCard(ev))).join('')}</div>` : '<div class="card"><div class="empty">No tenés álbumes abiertos. Creá uno nuevo para subir fotos.</div></div>'}
       ${hist.length ? `<h2 style="margin-top:26px">📦 Historial</h2><p class="muted small" style="margin-top:-6px">Álbumes cerrados: se ven en la web con fotos de muestra y no ocupan tu lugar de álbum.</p>
-        <div class="events-grid">${hist.map(ev => panelEventCard(ev)).join('')}</div>` : ''}`)([evs.filter(ev => !ev.mySet?.originalsDeleted), evs.filter(ev => ev.mySet?.originalsDeleted)])
+        <div class="events-grid">${hist.map(ev => withDel(ev, panelEventCard(ev))).join('')}</div>` : ''}`)([evs.filter(ev => !ev.mySet?.originalsDeleted), evs.filter(ev => ev.mySet?.originalsDeleted)])
       : `<div class="card"><div class="empty">Todavía no estás en ningún evento.<br>Creá uno nuevo o sumate a un evento general.</div></div>`}`;
+  $$('[data-del-ev]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); deleteAlbumDialog(evs.find(x => x.id === b.dataset.delEv), () => viewMyEvents()); });
   $('#new').onclick = () => eventDialog(null);
   $('#new-dlv')?.addEventListener('click', () => (myRules().deliveries > 0 ? eventDialog(null, null, { delivery: true })
     : toast('Las entregas privadas están en el plan Premium.', 'error')));
   $('#join').onclick = joinDialog;
   $$('[data-share]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); shareEvent(evs.find(x => x.id === b.dataset.share)); });
+}
+
+// 🗑️ en la tarjeta de Mis álbumes: borrar sin entrar al álbum (las entregas se eliminan desde adentro).
+const withDel = (ev, html) => (ev.delivery ? html : html.replace('<button class="card-share"', `<button class="card-share" data-del-ev="${ev.id}" title="Borrar álbum" aria-label="Borrar álbum" style="right:48px">🗑️</button><button class="card-share"`));
+
+// Borrar desde la tarjeta: con fotos elige entre cerrarlo (quedan 10 de muestra) o borrar todo (cerrar + eliminar del historial).
+function deleteAlbumDialog(ev, reload) {
+  const me = S.user.uid, set = ev.mySet || null, n = set?.photoCount || 0, closed = !!set?.originalsDeleted;
+  const own = ev.createdBy === me && ev.kind === 'own' && (ev.photographerUids || []).length === 1;
+  const sold = set?.soldPhotos || 0;
+  const soldTxt = sold ? `<p class="muted small" style="margin:0">🛒 Vendiste ${sold} foto${sold === 1 ? '' : 's'}: quien compró las sigue descargando y las ventas quedan en Ventas.</p>` : '';
+  if (!n && !closed) {
+    const dlg = openDialog(own ? 'Borrar álbum' : 'Salir del evento', `<p style="margin:0">${own ? `¿Borrar <strong>${esc(ev.name)}</strong>? Todavía no tiene fotos.` : `¿Salir de <strong>${esc(ev.name)}</strong>? No tenés fotos subidas.`}</p>`,
+      `<button class="btn" data-close>Cancelar</button><button class="btn danger" id="da-ok">${own ? '🗑️ Borrar' : '🚪 Salir'}</button>`);
+    $('#da-ok', dlg).onclick = async e => {
+      e.target.disabled = true;
+      try {
+        const bt = writeBatch(db);
+        if (set) bt.delete(doc(db, 'events', ev.id, 'sets', me));
+        if (own) bt.delete(doc(db, 'events', ev.id));
+        else bt.update(doc(db, 'events', ev.id), { photographerUids: arrayRemove(me) });
+        await bt.commit();
+        dlg.close(); toast(own ? 'Álbum borrado' : 'Saliste del evento'); reload();
+      } catch (err) { e.target.disabled = false; toast(errMsg(err), 'error'); }
+    };
+    return;
+  }
+  const dlg = openDialog('Borrar álbum', `
+    <p style="margin-top:0"><strong>${esc(ev.name)}</strong>${n ? ` · ${n.toLocaleString('es-AR')} foto${n === 1 ? '' : 's'}` : ''}</p>
+    ${closed ? '<p style="margin:0">Está cerrado y se ve en la web con fotos de muestra. Si lo borrás, <strong>se borra todo</strong>: deja de verse en la web y en tu panel.</p>'
+      : `<div class="stack" style="gap:8px">
+        <div class="card" style="margin:0;padding:12px"><strong>📦 Cerrar y dejar muestras</strong><br><span class="muted small">Deja de venderse y se borran los originales, pero queda en tu historial y en la web con <strong>10 fotos de muestra</strong> para mostrar tu trabajo. Libera el lugar para otro álbum.</span></div>
+        <div class="card" style="margin:0;padding:12px"><strong>🗑️ Borrar todo</strong><br><span class="muted small">Se borran todas las fotos y el álbum deja de verse en la web y en tu panel.</span></div></div>`}
+    ${soldTxt}
+    <p class="muted small" style="margin-bottom:0">No se puede deshacer.</p>`,
+    `<button class="btn" data-close>Cancelar</button>${closed ? '' : '<button class="btn" id="da-close">📦 Cerrar y dejar muestras</button>'}<button class="btn danger" id="da-all">🗑️ Borrar todo</button>`);
+  const busy = on => $$('button', dlg).forEach(b => { b.disabled = on; });
+  $('#da-close', dlg)?.addEventListener('click', async () => {
+    busy(true); $('#da-close', dlg).textContent = 'Cerrando…';
+    try { const r = await apiPost(`/events/${ev.id}/close`); dlg.close(); toast(`Álbum cerrado. Quedaron ${r.kept ?? 10} fotos de muestra en tu historial.`); reload(); }
+    catch (err) { busy(false); $('#da-close', dlg).textContent = '📦 Cerrar y dejar muestras'; toast(errMsg(err), 'error'); }
+  });
+  $('#da-all', dlg).onclick = async () => {
+    if (!confirm(`¿Borrar todo "${ev.name}"? No se puede deshacer.`)) return;
+    busy(true); $('#da-all', dlg).textContent = 'Borrando…';
+    try {
+      if (!closed) await apiPost(`/events/${ev.id}/close`);
+      await apiPost(`/events/${ev.id}/remove`);
+      dlg.close(); toast('Álbum borrado'); reload();
+    } catch (err) { busy(false); $('#da-all', dlg).textContent = '🗑️ Borrar todo'; toast(errMsg(err), 'error'); reload(); }
+  };
 }
 
 function statusPill(ev) {
