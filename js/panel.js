@@ -1688,9 +1688,9 @@ async function viewMyEvents() {
       <h1 style="margin:0">Mis álbumes</h1>
       <div class="row"><button class="btn" id="join">Sumarme a un evento</button>${deliveriesOn() ? '<button class="btn" id="new-dlv" title="Entregá a tu cliente un trabajo que ya cobraste, sin marca de agua">📦 Entrega privada</button>' : ''}<button class="btn primary" id="new">＋ Álbum nuevo</button></div>
     </div>
-    ${evs.length ? (([open, hist]) => `${open.length ? `<div class="events-grid">${open.map(ev => withDel(ev, panelEventCard(ev))).join('')}</div>` : '<div class="card"><div class="empty">No tenés álbumes abiertos. Creá uno nuevo para subir fotos.</div></div>'}
+    ${evs.length ? (([open, hist]) => `${open.length ? `<div class="events-grid">${open.map(ev => panelEventCard(ev, { del: delChip(ev) })).join('')}</div>` : '<div class="card"><div class="empty">No tenés álbumes abiertos. Creá uno nuevo para subir fotos.</div></div>'}
       ${hist.length ? `<h2 style="margin-top:26px">📦 Historial</h2><p class="muted small" style="margin-top:-6px">Álbumes cerrados: se ven en la web con fotos de muestra y no ocupan tu lugar de álbum.</p>
-        <div class="events-grid">${hist.map(ev => withDel(ev, panelEventCard(ev))).join('')}</div>` : ''}`)([evs.filter(ev => !ev.mySet?.originalsDeleted), evs.filter(ev => ev.mySet?.originalsDeleted)])
+        <div class="events-grid">${hist.map(ev => panelEventCard(ev, { del: delChip(ev) })).join('')}</div>` : ''}`)([evs.filter(ev => !ev.mySet?.originalsDeleted), evs.filter(ev => ev.mySet?.originalsDeleted)])
       : `<div class="card"><div class="empty">Todavía no estás en ningún evento.<br>Creá uno nuevo o sumate a un evento general.</div></div>`}`;
   $$('[data-del-ev]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); deleteAlbumDialog(evs.find(x => x.id === b.dataset.delEv), () => viewMyEvents()); });
   $('#new').onclick = () => eventDialog(null);
@@ -1701,7 +1701,7 @@ async function viewMyEvents() {
 }
 
 // 🗑️ en la tarjeta de Mis álbumes: borrar sin entrar al álbum (las entregas se eliminan desde adentro).
-const withDel = (ev, html) => (ev.delivery ? html : html.replace('<button class="card-share"', `<button class="card-share" data-del-ev="${ev.id}" title="Borrar álbum" aria-label="Borrar álbum" style="right:48px">🗑️</button><button class="card-share"`));
+const delChip = ev => (ev.delivery ? '' : `<button type="button" class="stat-chip del-chip" data-del-ev="${ev.id}" title="Borrar o cerrar el álbum">🗑️ Borrar</button>`);
 
 // Borrar desde la tarjeta: con fotos elige entre cerrarlo (quedan 10 de muestra) o borrar todo (cerrar + eliminar del historial).
 function deleteAlbumDialog(ev, reload) {
@@ -1771,12 +1771,12 @@ function panelEventCard(ev, extra = {}) {
         <span class="name">${esc(ev.name)}</span>
         ${extra.sub || ''}
         <div class="pills">
-          ${ev.kind === 'general' ? '<span class="pill accent">Evento general</span>' : mine ? '<span class="pill">Creado por mí</span>' : '<span class="pill">Compartido</span>'}
-          <span class="pill">👥 ${(ev.photographerUids || []).length}</span>
+          ${ev.kind === 'general' ? '<span class="pill accent">Evento general</span>' : mine ? '' : '<span class="pill">Compartido</span>'}
+          ${(ev.photographerUids || []).length > 1 ? `<span class="pill" title="Fotógrafos con álbum en este evento">👥 ${(ev.photographerUids || []).length} fotógrafos</span>` : ''}
           ${extra.pills || ''}
           ${ev.date > todayIso() ? '<span class="pill accent">📅 Próximamente</span>' : ''}
         </div>
-        ${ev.mySet ? setStatsHtml(ev.mySet) : ''}
+        ${ev.mySet ? setStatsHtml(ev.mySet, extra.del || '') : extra.del ? `<div class="set-stats">${extra.del}</div>` : ''}
       </div>
     </a>`;
 }
@@ -1839,20 +1839,20 @@ function extensionDialog(ev, set, kind = 'time') {
 }
 
 // Fotos subidas, fotos vendidas y días hasta que se borren los originales.
-function setStatsHtml(set) {
+function setStatsHtml(set, del = '') {
   const r = retentionState(set);
   const exp = {
     deleted: '<span class="stat-chip" title="Ya no se vende: queda con fotos de muestra">📦 Cerrado</span>',
     notstarted: `<span class="stat-chip" title="El plazo arranca cuando subís la primera foto">⏳ ${myRules().days} días al subir</span>`,
     active: `<span class="stat-chip ${r.days <= 3 ? 'warn' : ''}" title="Días que le quedan a la venta">⏳ ${r.days} día${r.days === 1 ? '' : 's'}</span>`,
-    grace: `<span class="stat-chip danger" title="Ya no se vende. Extendé el plazo antes de que se borren los originales">⛔ Sin venta · se borra en ${r.ddays} día${r.ddays === 1 ? '' : 's'}</span>`,
+    grace: `<span class="stat-chip danger" title="Ya no se vende. Si no extendés el plazo, se cierra: se borran los originales y quedan 10 fotos de muestra">⛔ Ya no se vende · se cierra en ${r.ddays} día${r.ddays === 1 ? '' : 's'}</span>`,
   }[r.k] || '';
   return `
     <div class="set-stats">
       <span class="stat-chip" title="Fotos en el álbum">📷 ${set.photoCount || 0}</span>
-      ${set.views != null ? `<span class="stat-chip" title="Visitas al álbum (una por persona cada 6 horas)">👁️ ${Number(set.views).toLocaleString('es-AR')} visita${set.views === 1 ? '' : 's'}</span>` : ''}
-      <span class="stat-chip ${set.soldPhotos ? 'ok' : ''}" title="Fotos vendidas">🛒 ${set.soldPhotos || 0} vendida${set.soldPhotos === 1 ? '' : 's'}</span>
-      ${exp}
+      ${set.views != null ? `<span class="stat-chip" title="Visitas al álbum (una por persona cada 6 horas)">👁️ ${Number(set.views).toLocaleString('es-AR')}</span>` : ''}
+      <span class="stat-chip ${set.soldPhotos ? 'ok' : ''}" title="Fotos vendidas">🛒 ${(set.soldPhotos || 0).toLocaleString('es-AR')}</span>
+      ${exp}${del}
     </div>`;
 }
 
