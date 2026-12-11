@@ -2909,7 +2909,7 @@ async function viewAdminPhotographers() {
           <div class="set-stats" style="margin-top:6px">
             <span class="stat-chip ${sold ? 'ok' : ''}" title="Fotos vendidas en total">🛒 ${sold} vendida${sold === 1 ? '' : 's'}</span>
             <span class="stat-chip ${amountBy.get(u.uid) ? 'ok' : ''}" title="Total que pagaron los compradores (compras aprobadas)">💰 ${fmtMoney(amountBy.get(u.uid) || 0)}</span>
-            <a class="stat-chip" target="_blank" href="index.html#/f/${esc(u.slug)}" title="Ver su perfil con los álbumes" style="text-decoration:none;color:inherit">📁 ${live.albums} álbum${live.albums === 1 ? '' : 'es'} vigente${live.albums === 1 ? '' : 's'} ↗</a>
+            <a class="stat-chip" href="#/admin/eventos?ph=${encodeURIComponent(u.uid)}" title="Ver sus álbumes (también los privados)" style="text-decoration:none;color:inherit">📁 ${live.albums} álbum${live.albums === 1 ? '' : 'es'} vigente${live.albums === 1 ? '' : 's'} ↗</a>
             <span class="stat-chip" title="Fotos en los álbumes vigentes">📷 ${live.photos.toLocaleString('es-AR')} fotos</span>
           </div>
         </div>
@@ -3232,13 +3232,17 @@ async function viewAdminEvents() {
     sub: (ev.photographerUids || []).length ? `<span class="muted small">📷 ${esc((ev.photographerUids || []).map(u => names.get(u) || 'Fotógrafo').join(', '))}</span>` : '',
     pills: `<span class="pill" title="Visitas al álbum">👁 ${views.get(ev.id) || 0}</span><span class="pill" title="Fotos vendidas">🛒 ${sold.get(ev.id) || 0}</span>${posted.has(ev.id) ? '<span class="pill ok" title="Ya se subió al Instagram de Quiero Mis Fotos">📣 IG</span>' : ''}`,
   });
-  const evs = all.filter(e => adminEvFilter === 'all' || (adminEvFilter === 'nocity' ? !e.city : e.kind === adminEvFilter));
+  // Desde 👥 Fotógrafos (📁 álbumes vigentes ↗): solo los de ese fotógrafo, incluidos los privados.
+  const ph = parseHash().query.get('ph');
+  const evs = ph ? all.filter(e => (e.photographerUids || []).includes(ph) || e.createdBy === ph)
+    : all.filter(e => adminEvFilter === 'all' || (adminEvFilter === 'nocity' ? !e.city : e.kind === adminEvFilter));
   $('#view').innerHTML = `
     <div class="row" style="justify-content:space-between;margin-bottom:14px">
-      <h1 style="margin:0">Eventos</h1>
+      <h1 style="margin:0">${ph ? `Álbumes de ${esc(names.get(ph) || 'Fotógrafo')}` : 'Eventos'}</h1>
       <button class="btn primary" id="new">+ Evento general</button>
     </div>
-    <div class="tabs">${[['all', 'Todos'], ['general', 'Generales'], ['own', 'De fotógrafos'], ['nocity', `📍 Sin localidad (${all.filter(e => !e.city).length})`]].map(([k, l]) => `<button class="chip ${adminEvFilter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
+    ${ph ? '<p class="small" style="margin-top:-6px"><a href="#/admin/eventos">← Ver todos los eventos</a> · Incluye los álbumes privados, que no salen en su perfil público.</p>' : ''}
+    <div class="tabs" ${ph ? 'hidden' : ''}>${[['all', 'Todos'], ['general', 'Generales'], ['own', 'De fotógrafos'], ['nocity', `📍 Sin localidad (${all.filter(e => !e.city).length})`]].map(([k, l]) => `<button class="chip ${adminEvFilter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
     ${adminEvFilter === 'nocity' ? '<p class="muted small">Eventos cargados antes de la lista de localidades. Tocá ✏️ para elegirla.</p>' : ''}
     ${evs.length ? `<div class="events-grid">${evs.map(ev => panelEventCard(ev, extraOf(ev)).replace('<button class="card-share"', `<button class="card-share" data-edit-ev="${ev.id}" title="Editar evento y localidad" aria-label="Editar" style="right:48px">✏️</button><button class="card-share"`)).join('')}</div>` : '<div class="card"><div class="empty">No hay eventos.</div></div>'}`;
   $('#new').onclick = () => eventDialog(null);
