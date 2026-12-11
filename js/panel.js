@@ -3991,6 +3991,7 @@ const SUPER_PUSH = [
   ['signup', '🆕 Se registra un fotógrafo'],
   ['membership', '⭐ Un fotógrafo paga su membresía'],
   ['album', '📸 Se publica un álbum'],
+  ['ig', '📣 Álbum nuevo para subir a Instagram (si no activaste avisos en el celular, llega por mail)'],
   ['sale', '💰 Se vende una foto'],
   ['costos', '🧾 Algún servicio pasa lo gratis (Firebase, Cloudflare): revisión diaria'],
 ];

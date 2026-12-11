@@ -50,6 +50,22 @@ export async function notifySuper(env, kind, msg) {
   } catch (e) { console.error('aviso superadmin', kind, e); }
 }
 
+// Aviso al superadmin para subir el álbum al Instagram de QMF: va por la cola (al celular si activó los avisos,
+// si no por mail) y abre 📣 Instagram con ese álbum. Se apaga en Plataforma → Avisos para vos (superPush.ig).
+async function queueIgNotice(env, eid, uid, ev, ph) {
+  const st = await adminGet(env, 'settings/platform');
+  if (st?.superPush?.ig === false || ph?.demo) return;
+  if (!superUid) superUid = (await adminQuery(env, 'users', { filters: [['role', '==', 'superadmin']], limit: 1 }))[0]?.id || '';
+  if (!superUid) return;
+  const panel = env.PANEL_URL || 'https://quieromisfotos.com.ar/panel.html';
+  await adminSet(env, `pushQueue/ig_${eid}_${uid}`, {
+    title: `📁 Álbum nuevo: ${ev.name || 'Evento'}`,
+    body: `${ph?.displayName || 'Un fotógrafo'} publicó un álbum. Armá el posteo para Instagram.`,
+    link: `${panel}#/admin/instagram?a=${encodeURIComponent(`${eid}_${uid}`)}`, uids: [superUid], createdAt: new Date(),
+    cta: '📣 Armar el posteo', foot: 'Aviso de álbumes nuevos para el Instagram de Quiero Mis Fotos (solo para el superadmin). Se apaga en Plataforma → Avisos para vos.',
+  }, { mustNotExist: true }).catch(() => {}); // ya encolado
+}
+
 export async function notifyFollowersOnce(env, eid, uid) {
   const [ev, ph] = await adminGetMany(env, [`events/${eid}`, `users/${uid}`]);
   if (!ev || ev.status !== 'published') return false; // en borrador: se reintenta en el escaneo diario
@@ -57,6 +73,7 @@ export async function notifyFollowersOnce(env, eid, uid) {
   await sendPendingFaceHits(env, eid).catch(e => console.error('caras pendientes', e));
   const site0 = env.SITE_URL || 'https://quieromisfotos.com.ar/';
   await notifySuper(env, 'album', { title: '📸 Se publicó un álbum', body: `${ph?.displayName || 'Un fotógrafo'} · ${ev.name || 'Evento'}`, link: `${site0}#/evento/${eid}?f=${uid}` });
+  await queueIgNotice(env, eid, uid, ev, ph).catch(e => console.error('aviso instagram', e));
   const [a, b] = await Promise.all([
     adminQuery(env, 'follows', { filters: [['events', 'array-contains', eid]], limit: 5000 }),
     adminQuery(env, 'follows', { filters: [['photographers', 'array-contains', uid]], limit: 5000 }),
