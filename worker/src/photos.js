@@ -142,3 +142,24 @@ export async function deletePhotos(req, env, s, eid) {
   if (pub.length) await env.PUBLIC.delete(pub);
   return json({ ok: true, deleted, hidden });
 }
+
+// POST /photos/{eid}/{pid}/repair (token de subida): la foto se volvió a subir encima (original + muestra + miniatura en
+// las mismas claves) porque el navegador había guardado la miniatura de la cámara (160x120) en vez de la foto.
+// Actualiza tamaño y peso; las compras ya hechas pasan a bajar el original bueno.
+const bust = u => (u ? `${String(u).split('?')[0]}?r=${Date.now().toString(36)}` : u);
+export async function repairPhoto(req, env, s, eid, pid) {
+  member(s, eid);
+  const b = await req.json().catch(() => ({}));
+  const p = await adminGet(env, `photos/${pid}`);
+  if (!p || p.eventId !== eid || p.photographerUid !== s.uid) throw httpError(404, 'Foto no encontrada');
+  const orig = await env.PRIVATE.head(`e/${eid}/${s.uid}/${pid}`);
+  const width = Math.round(Number(b.width) || 0), height = Math.round(Number(b.height) || 0);
+  if (!orig || Math.max(width, height) < 400) throw httpError(409, 'La foto no terminó de subir bien. Probá de nuevo.');
+  const delta = orig.size - (p.bytes || 0);
+  await adminCommit(env, [
+    // ?r= cambia la dirección de la muestra y la miniatura: las viejas (pixeladas) quedaron en caché un año.
+    { update: `photos/${pid}`, data: { width, height, bytes: orig.size, repairedAt: new Date(), previewUrl: bust(p.previewUrl), thumbUrl: bust(p.thumbUrl) }, mask: ['width', 'height', 'bytes', 'repairedAt', 'previewUrl', 'thumbUrl'] },
+    ...(delta ? [{ inc: `events/${eid}/sets/${s.uid}`, fields: { bytesOriginal: delta } }] : []),
+  ]);
+  return json({ ok: true });
+}

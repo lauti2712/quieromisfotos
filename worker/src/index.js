@@ -59,7 +59,7 @@ import { createTag } from './tags.js';
 import { scanBibsRequest } from './bibs.js';
 import { dailySummary } from './daily.js';
 import { addFaces, myFaces, matchFaces, myFace, faceBoxes, tapFace } from './faces.js';
-import { commitPhoto, deletePhotos, orderDownloadUntil, pubKeysOf, suffixOf } from './photos.js';
+import { commitPhoto, deletePhotos, orderDownloadUntil, pubKeysOf, suffixOf, repairPhoto } from './photos.js';
 import { closeAlbum, forceDeleteAlbum, removeAlbum } from './samples.js';
 import { incomeRequest } from './income.js';
 import { planPaymentsRequest } from './planpay.js';
@@ -182,6 +182,9 @@ async function route(req, env, ctx) {
     const s = await session(req, env);
     if (parts[2] === 'delete') return deletePhotos(req, env, s, parts[1]);
     if (ID_RE.test(parts[2])) return commitPhoto(req, env, s, parts[1], parts[2], publicBase(req, env));
+  }
+  if (m === 'POST' && parts[0] === 'photos' && parts.length === 4 && ID_RE.test(parts[1]) && ID_RE.test(parts[2]) && parts[3] === 'repair') {
+    return repairPhoto(req, env, await session(req, env), parts[1], parts[2]);
   }
   if (parts[0] === 'faces' && parts[1] === 'me') return myFace(req, env, parts[2]);
   if (m === 'POST' && parts[0] === 'events' && ID_RE.test(parts[1] || '') && parts[2] === 'close') return closeAlbum(req, env, parts[1]);

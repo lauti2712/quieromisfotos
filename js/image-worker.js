@@ -7,6 +7,6 @@ self.onmessage = async ({ data }) => {
     const r = await processFile(file, wm, logo || null, { optimize, scan, seed, protect: protect || null, ...(side ? { side } : {}) });
     self.postMessage({ id, ok: true, ...r });
   } catch (e) {
-    self.postMessage({ id, ok: false, error: String(e?.message || e) });
+    self.postMessage({ id, ok: false, error: String(e?.message || e), ...(e?.fallback ? { fallback: true } : {}) });
   }
 };
