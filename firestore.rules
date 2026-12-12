@@ -22,6 +22,13 @@ service cloud.firestore {
     // Cuenta confirmada: correo verificado o ingreso con el celular (SMS).
     function verified() { return request.auth.token.email_verified == true || ('phone_number' in request.auth.token); }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    // Topes de largo de los textos que escribe el usuario (solo los que cambia: los documentos viejos no se rompen).
+    function shortStr(d, keys, f, max) { return !keys.hasAny([f]) || !(d.get(f, '') is string) || d.get(f, '').size() <= max; }
+    function textsOk(d, keys) {
+      return shortStr(d, keys, 'displayName', 100) && shortStr(d, keys, 'bio', 5000) && shortStr(d, keys, 'zone', 200)
+        && shortStr(d, keys, 'workZones', 500) && shortStr(d, keys, 'name', 200) && shortStr(d, keys, 'location', 300)
+        && shortStr(d, keys, 'city', 200) && shortStr(d, keys, 'description', 5000);
+    }
     function slugOwnedAfter(id) {
       return getAfter(/databases/$(database)/documents/slugs/$(request.resource.data.slug)).data.uid == id;
     }
@@ -63,7 +70,7 @@ service cloud.firestore {
     // ---------- usuarios (perfil público si está aprobado) ----------
     match /users/{userId} {
       allow read: if (signedIn() && uid() == userId) || isSuper() || resource.data.status == 'approved';
-      allow create: if signedIn() && uid() == userId && slugOwnedAfter(userId) && (
+      allow create: if signedIn() && uid() == userId && slugOwnedAfter(userId) && textsOk(request.resource.data, request.resource.data.keys()) && (
           (request.resource.data.role == 'photographer'
             && request.resource.data.status == 'pending'
             && request.resource.data.mpConnected == false
@@ -73,7 +80,8 @@ service cloud.firestore {
           || (isSuper() && request.resource.data.role == 'superadmin'));
       allow update: if isSuper() || (signedIn() && uid() == userId
           && !changed().hasAny(['demo', 'signupNotifiedAt', 'transferBlocked', 'transferKeep', 'albumBonus', 'photoBonus', 'role', 'status', 'mpConnected', 'mpUserId', 'createdAt', 'plan', 'proUntil', 'domainActive', 'domainPaid', 'domainPaidAt', 'siteDomain', 'domainSetup', 'trial', 'trialUsed', 'courtesy', 'teamExtraSeats', 'teamPaidSeats', 'teamPublic', 'teamOf', 'suspendedReason', 'suspendedAt', 'reactivatedAt'])
-          && (!changed().hasAny(['slug']) || slugOwnedAfter(userId)));
+          && (!changed().hasAny(['slug']) || slugOwnedAfter(userId))
+          && textsOk(request.resource.data, changed()));
       allow delete: if isSuper();
     }
 
@@ -111,6 +119,7 @@ service cloud.firestore {
             && !request.resource.data.keys().hasAny(['deliverySlug', 'private'])
             && deliveryOk(request.resource.data)
             && request.resource.data.get('status', 'draft') != 'private'
+            && textsOk(request.resource.data, request.resource.data.keys())
             && (request.resource.data.get('status', 'draft') != 'published' || verified()));
 
       allow update: if isSuper()
@@ -121,6 +130,7 @@ service cloud.firestore {
             && liveOk(request.resource.data)
             // un álbum privado no se abre a otros fotógrafos
             && (request.resource.data.get('private', false) == false || request.resource.data.get('openToJoin', false) == false)
+            && textsOk(request.resource.data, changed())
             && (!isLive(request.resource.data) || isLive(resource.data) || verified()))
         // sumarse a un evento abierto
         || (isApproved() && verified() && resource.data.openToJoin == true
@@ -143,7 +153,14 @@ service cloud.firestore {
 
       // Set de cada fotógrafo dentro del evento (id = uid del fotógrafo)
       match /sets/{pid} {
-        allow read: if true;
+        // Se ve si se puede ver el evento (antes era público aunque el álbum fuera privado o una entrega).
+        allow read: if isSuper()
+          || (signedIn() && uid() == pid)
+          || eventData(eid).get('status', 'draft') == 'published'
+          || (eventData(eid).get('status', 'draft') == 'private' && hasGrant(eid))
+          || (signedIn() && (uid() in eventData(eid).get('photographerUids', []) || eventData(eid).get('createdBy', '') == uid()))
+          || (eventData(eid).get('openToJoin', false) == true && isApproved())
+          || inTeamOf(eventData(eid).get('createdBy', '')) || inTeamOf(pid);
         // Contador de fotos, bytes, conteo por hora, vencimiento y ventas los escribe solo el Worker (tope del plan y retención).
         allow create: if isApproved() && uid() == pid
           && uid() in eventAfter(eid).photographerUids
@@ -261,13 +278,8 @@ service cloud.firestore {
 
     // Botón de arrepentimiento (Res. 424/2020): cualquiera lo puede enviar, sin cuenta. Lo lee el superadmin.
     match /cancelRequests/{id} {
-      allow create: if request.resource.data.keys().hasOnly(['name', 'email', 'orderRef', 'reason', 'uid', 'createdAt'])
-        && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 100
-        && request.resource.data.email is string && request.resource.data.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$') && request.resource.data.email.size() <= 120
-        && request.resource.data.get('orderRef', '') is string && request.resource.data.get('orderRef', '').size() <= 40
-        && request.resource.data.get('reason', '') is string && request.resource.data.get('reason', '').size() <= 1000
-        && request.resource.data.get('uid', '') == (signedIn() ? uid() : '')
-        && request.resource.data.createdAt == request.time;
+      // Lo escribe el Worker (POST /cancel), con límite por persona contra el spam.
+      allow create: if false;
       allow read, delete: if isSuper();
     }
 

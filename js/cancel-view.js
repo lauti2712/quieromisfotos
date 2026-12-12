@@ -1,6 +1,8 @@
 // Botón de arrepentimiento (Res. 424/2020): pedir la cancelación de una compra sin necesidad de tener cuenta.
-// Queda en cancelRequests (lo ve el superadmin como alerta en el panel) y se muestra un código de trámite.
-import { db, collection, addDoc, serverTimestamp, auth } from './fb.js';
+// Lo guarda el Worker en cancelRequests (con límite por persona contra el spam); lo ve el superadmin como alerta en el panel
+// y se muestra un código de trámite.
+import { auth } from './fb.js';
+import { API_BASE } from './api.js';
 import { $, esc, toast, errMsg } from './util.js';
 
 const WA = '5493424856528';
@@ -31,10 +33,15 @@ export function renderCancel(app) {
       const data = {
         name: $('#cx-name').value.trim(), email: $('#cx-email').value.trim().toLowerCase(),
         orderRef: $('#cx-order').value.trim().slice(0, 40), reason: $('#cx-reason').value.trim().slice(0, 1000),
-        uid: auth.currentUser?.uid || '', createdAt: serverTimestamp(),
       };
-      const ref = await addDoc(collection(db, 'cancelRequests'), data);
-      const code = ref.id.slice(0, 8).toUpperCase();
+      const token = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
+      const res = await fetch(`${API_BASE}/cancel`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify(data),
+      });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(r.error || `Error ${res.status}`);
+      const code = r.id.slice(0, 8).toUpperCase();
       $('#cx-form').remove();
       const wa = `https://wa.me/${WA}?text=${encodeURIComponent(`Hola! Envié un pedido de cancelación (botón de arrepentimiento). Código ${code}${data.orderRef ? `, pedido ${data.orderRef}` : ''}.`)}`;
       $('#cx-done').innerHTML = `<div class="notice ok stack">

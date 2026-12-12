@@ -31,7 +31,7 @@ function countSale(env, order, sign) {
   const by = {};
   for (const it of order.items || []) { const u = it.uploadedBy || order.photographerUid; by[u] = (by[u] || 0) + 1; }
   const n = order.count || (order.items || []).length || 1;
-  const fields = { soldPhotos: sign * (order.count || 0), soldOrders: sign };
+  const fields = { soldPhotos: sign * (order.count || 0), soldOrders: sign, amount: sign * (Number(order.total) || 0) };
   const ops = [{ upsert: path, data: { eventId: order.eventId, photographerUid: order.photographerUid, updatedAt: new Date() } }];
   const team = Object.keys(by).some(u => u !== order.photographerUid);
   if (team) {

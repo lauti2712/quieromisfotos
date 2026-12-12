@@ -6,7 +6,7 @@ import {
   onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signInWithEmailAndPassword,
   createUserWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut, updateProfile,
   RecaptchaVerifier, signInWithPhoneNumber,
-  collectionGroup, setReadOnly,
+  collectionGroup, documentId, setReadOnly,
 } from './fb.js';
 import {
   $, $$, esc, inAppNotice, bindInAppNotice, slugify, SLUG_RE, searchTokens, fmtMoney, fmtDate, fmtTs, todayIso, parseHash,
@@ -29,7 +29,6 @@ import { initRefresh } from './refresh.js';
 import { pushAvailable, pushOn, pushBlocked, enablePush, disablePush, isIos, isStandalone, listenForeground } from './push.js';
 import { shareLink, eventUrl } from './share.js';
 import { mountShareCard } from './panel-share.js';
-import { viewAdminInstagram } from './panel-instagram.js';
 import { mountProtectCard, mountLevelExamples } from './panel-protect.js';
 import { PROTECT_LEVELS, levelOf } from './protect.js';
 import { cropImage } from './cropper.js';
@@ -738,7 +737,7 @@ function route() {
     if (b === 'crecimiento') return run(async () => (await import('./panel-growth.js')).viewAdminGrowth(S));
     if (b === 'clientes') return run(viewAdminCustomers);
     if (b === 'compras') return run(viewAdminPurchases);
-    if (b === 'instagram') return run(() => viewAdminInstagram(view));
+    if (b === 'instagram') return run(async () => (await import('./panel-instagram.js')).viewAdminInstagram(view));
     return run(viewAdminPhotographers);
   }
   // Plan Empresas: invitación, equipo de la empresa y álbumes donde sube un colaborador (también con cuenta pendiente).
@@ -2979,15 +2978,22 @@ async function viewAdminPhotographers() {
     .filter(u => !photogPlan || (photogPlan === 'courtesy' ? courtesyOf(u) : planOf(u) === photogPlan && !(photogPlan !== 'free' && courtesyOf(u))))
     .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
   // Fotos vendidas (salesStats) y álbumes / fotos vigentes (sets activos) de cada fotógrafo.
-  const [salesSnap, setsSnap, paidSnap] = await Promise.all([
+  const [salesSnap, setsSnap] = await Promise.all([
     getDocs(collection(db, 'salesStats')).catch(() => null),
     getDocs(collectionGroup(db, 'sets')).catch(() => null),
-    // Monto vendido: suma de lo que pagaron los compradores (compras aprobadas).
-    getDocs(query(collection(db, 'orders'), where('status', '==', 'approved'))).catch(() => null),
   ]);
   const soldBy = new Map(), liveBy = new Map(), amountBy = new Map();
-  for (const d of paidSnap?.docs || []) { const x = d.data(); amountBy.set(x.photographerUid, (amountBy.get(x.photographerUid) || 0) + (Number(x.total) || 0)); }
-  for (const d of salesSnap?.docs || []) { const x = d.data(); soldBy.set(x.photographerUid, (soldBy.get(x.photographerUid) || 0) + (x.soldPhotos || 0)); }
+  // Monto vendido: salesStats.amount (lo suma el Worker en cada venta). Si a algún álbum con ventas le falta, se suman los
+  // pedidos aprobados como antes (una vez) y se le pide al Worker que complete los montos para la próxima.
+  const sales = (salesSnap?.docs || []).map(d => d.data());
+  if (sales.some(x => (x.soldOrders || 0) > 0 && typeof x.amount !== 'number')) {
+    const paidSnap = await getDocs(query(collection(db, 'orders'), where('status', '==', 'approved'))).catch(() => null);
+    for (const d of paidSnap?.docs || []) { const x = d.data(); amountBy.set(x.photographerUid, (amountBy.get(x.photographerUid) || 0) + (Number(x.total) || 0)); }
+    if (!S.salesBackfillAsked) { S.salesBackfillAsked = true; apiPost('/admin/sales/backfill').catch(e => console.warn('montos de ventas', e)); }
+  } else {
+    for (const x of sales) amountBy.set(x.photographerUid, (amountBy.get(x.photographerUid) || 0) + (Number(x.amount) || 0));
+  }
+  for (const x of sales) soldBy.set(x.photographerUid, (soldBy.get(x.photographerUid) || 0) + (x.soldPhotos || 0));
   const by = photogSort === 'amount' ? amountBy : photogSort === 'sold' ? soldBy : null;
   if (by) users.sort((a, b) => (by.get(b.uid) || 0) - (by.get(a.uid) || 0));
   for (const d of setsSnap?.docs || []) { const x = d.data(); if (!setActive(x)) continue; const l = liveBy.get(d.id) || { albums: 0, photos: 0 }; l.albums++; l.photos += x.photoCount || 0; liveBy.set(d.id, l); }
@@ -3333,15 +3339,18 @@ async function viewAdminPhotographers() {
 let adminEvFilter = 'all';
 async function viewAdminEvents() {
   // Vistas (stats/{eventId}), fotos vendidas (suma de los álbumes), fotógrafos y si ya se subió a Instagram.
-  const [snap, stS, setS, usS, igS] = await Promise.all([
+  const [snap, setS, usS, igS] = await Promise.all([
     getDocs(query(collection(db, 'events'), orderBy('date', 'desc'), limit(300))),
-    getDocs(collection(db, 'stats')).catch(() => null),
     getDocs(collectionGroup(db, 'sets')).catch(() => null),
     getDocs(query(collection(db, 'users'), where('role', 'in', ['photographer', 'superadmin']))).catch(() => null),
     getDocs(collection(db, 'igPosts')).catch(() => null),
   ]);
   const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-  const views = new Map((stS?.docs || []).map(d => [d.id, d.data().views || 0]));
+  // Vistas solo de los eventos que se muestran (de a 30: tope de "in"), no de todas las páginas y perfiles que existieron.
+  const ids = all.map(e => e.id), chunks = [];
+  for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
+  const stDocs = (await Promise.all(chunks.map(c => getDocs(query(collection(db, 'stats'), where(documentId(), 'in', c))).then(r => r.docs).catch(() => [])))).flat();
+  const views = new Map(stDocs.map(d => [d.id, d.data().views || 0]));
   const sold = new Map();
   for (const d of setS?.docs || []) { const eid = d.ref.parent.parent.id; sold.set(eid, (sold.get(eid) || 0) + (d.data().soldPhotos || 0)); }
   const names = new Map((usS?.docs || []).map(d => [d.id, d.data().displayName || 'Fotógrafo']));

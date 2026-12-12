@@ -341,13 +341,12 @@ test('ventas por álbum y alertas: privadas', async () => {
   await assertFails(getDoc(doc(user('ana'), 'alerts/a1')));
 });
 
-test('botón de arrepentimiento: cualquiera envía, solo el superadmin lee', async () => {
+test('botón de arrepentimiento: lo escribe solo el Worker; solo el superadmin lee', async () => {
   const { serverTimestamp } = await import('firebase/firestore');
   const ok = { name: 'Juan Pérez', email: 'juan@x.com', orderRef: 'abc', reason: 'me equivoqué', uid: '', createdAt: serverTimestamp() };
-  await assertSucceeds(setDoc(doc(as(), 'cancelRequests/c1'), ok));
-  await assertFails(setDoc(doc(as(), 'cancelRequests/c2'), { ...ok, email: 'no-es-email' }));
-  await assertFails(setDoc(doc(as(), 'cancelRequests/c3'), { ...ok, extra: 1 }));
-  await assertFails(setDoc(doc(as(), 'cancelRequests/c4'), { ...ok, uid: 'ana' }));   // no puede firmar como otro
+  await assertFails(setDoc(doc(as(), 'cancelRequests/c1'), ok));
+  await assertFails(setDoc(doc(user('beto'), 'cancelRequests/c1'), { ...ok, uid: 'beto' }));
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), 'cancelRequests/c1'), ok));
   await assertFails(getDoc(doc(as(), 'cancelRequests/c1')));
   await assertSucceeds(getDoc(doc(as(SUPER), 'cancelRequests/c1')));
 });
@@ -502,4 +501,31 @@ test('el fotógrafo no se marca como cuenta de ejemplo (demo) ni toca el aviso d
   await assertFails(updateDoc(doc(user('ana'), 'users/ana'), { demo: true }));
   await assertFails(updateDoc(doc(user('ana'), 'users/ana'), { signupNotifiedAt: new Date() }));
   await assertSucceeds(updateDoc(doc(user('ana'), 'users/ana'), { bio: 'Hola' }));
+});
+
+test('sets: se ven si se ve el evento (no los de borradores, privados o entregas ajenas)', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'events/draft/sets/ana'), { price: 100 });
+    await setDoc(doc(db, 'events/priv'), { name: 'Pv', status: 'private', private: true, kind: 'own', createdBy: 'ana', photographerUids: ['ana'], openToJoin: false, date: '2026-10-01' });
+    await setDoc(doc(db, 'events/priv/sets/ana'), { price: 100 });
+    await setDoc(doc(db, 'privGrants/beto_priv'), { uid: 'beto', eid: 'priv', exp: new Date(Date.now() + 86400000) });
+  });
+  await assertSucceeds(getDocs(collection(as(), 'events/pub/sets')));
+  await assertSucceeds(getDoc(doc(as(), 'events/pub/sets/ana')));
+  await assertFails(getDoc(doc(as(), 'events/draft/sets/ana')));
+  await assertFails(getDoc(doc(user('beto'), 'events/draft/sets/ana')));
+  await assertSucceeds(getDoc(doc(user('ana'), 'events/draft/sets/ana')));
+  await assertFails(getDoc(doc(as(), 'events/priv/sets/ana')));
+  await assertFails(getDoc(doc(user('pepe'), 'events/priv/sets/ana')));
+  await assertSucceeds(getDoc(doc(user('beto'), 'events/priv/sets/ana')));   // entró con la clave
+  await assertSucceeds(getDoc(doc(as(SUPER), 'events/priv/sets/ana')));
+});
+
+test('textos con tope de largo, sin romper documentos viejos', async () => {
+  await assertFails(updateDoc(doc(user('ana'), 'users/ana'), { bio: 'x'.repeat(5001) }));
+  await assertSucceeds(updateDoc(doc(user('ana'), 'users/ana'), { bio: 'x'.repeat(600) }));
+  await assertFails(updateDoc(doc(user('ana'), 'events/pub'), { name: 'x'.repeat(201) }));
+  await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'users/ana'), { bio: 'y'.repeat(9000) }));
+  await assertSucceeds(updateDoc(doc(user('ana'), 'users/ana'), { zone: 'Santa Fe' })); // bio vieja larga: igual se puede editar otra cosa
 });

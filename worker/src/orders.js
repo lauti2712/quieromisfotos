@@ -15,6 +15,7 @@ import { createTransferOrder, syncTransferOrder } from './transfers.js';
 import { sendMail, mailLayout } from './mail.js';
 import { setAvailableUntil, downloadUntil, commitOrderUpdate, orderKey, orderLinkUrl } from './order-core.js';
 import { esc } from '../../js/text-core.js';
+import { overLimit, clientIp } from './ratelimit.js';
 
 const ID_RE = /^[A-Za-z0-9_-]{6,40}$/;
 const MAX_ITEMS = 300;
@@ -28,6 +29,10 @@ const offSale = p => (p.priv ? !!p.off : !!p.hidden);
 // ------------------------------------------------------------------ POST /checkout
 export async function checkout(req, env) {
   const claims = await requireUser(req, env);
+  // Contra pedidos basura: por cuenta (también invitado) y por conexión (generoso: en un evento muchos comparten la IP del celular).
+  if (await overLimit(`checkout/u/${claims.sub}`, 20, 3600) || await overLimit(`checkout/ip/${clientIp(req)}`, 150, 3600)) {
+    throw httpError(429, 'Hiciste muchos intentos de pago seguidos. Esperá unos minutos y probá de nuevo.');
+  }
   // Invitado (sin cuenta): paga con Mercado Pago o por transferencia; vuelve al pedido con el link con llave (k).
   const guest = isGuest(claims);
   const { eventId, photographerUid, photoIds, method, contact, src } = await req.json().catch(() => ({}));

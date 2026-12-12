@@ -87,6 +87,10 @@ import { phWeeklyCron, PH_WEEKLY_EXTRA, isPhWeeklyTick, phWeeklyRequest, phWeekl
 import { markPaid, reportFeePayment, confirmFeePayment, matchPendingTransfers } from './transfers.js';
 import { notifyFollowersOnce, drainPushQueue } from './push.js';
 import { extensionCheckout, extensionSync } from './extensions.js';
+import { overBudget } from './ratelimit.js';
+import { cancelRequest } from './cancel.js';
+import { directory } from './directory.js';
+import { salesBackfill } from './sales-backfill.js';
 import { subscribe, syncRequest, cancelSubscription, syncDueSubscriptions, changeSeats, platformAccount, adminSyncSubscription } from './subscriptions.js';
 
 const MAX = { preview: 6e6, thumb: 1e6, original: 80e6, avatar: 3e6, logo: 2e6, cover: 6e6, portfolio: 6e6, pcover: 6e6 };
@@ -176,6 +180,8 @@ async function route(req, env, ctx) {
   }
   if (m === 'GET' && parts[0] === 'public') return servePublic(req, env, ctx, parts.slice(1).join('/'));
   if (m === 'GET' && url.pathname === '/') return json({ ok: true, service: 'qmf-api' });
+  if (m === 'GET' && url.pathname === '/directory') return directory(req, env, ctx);
+  if (m === 'POST' && url.pathname === '/cancel') return cancelRequest(req, env);
   if (m === 'POST' && url.pathname === '/upload-session') return uploadSession(req, env);
   if (m === 'PUT' && parts[0] === 'upload' && parts.length === 4) return uploadPhotoPart(req, env, parts[1], parts[2], parts[3], ctx);
   if (m === 'POST' && parts[0] === 'photos' && parts.length === 3 && ID_RE.test(parts[1])) {
@@ -234,6 +240,7 @@ async function route(req, env, ctx) {
   if (m === 'POST' && url.pathname === '/admin/domains/activate') return activateDomain(req, env);
   if (m === 'POST' && url.pathname === '/admin/domains/status') return domainStatus(req, env);
   if (m === 'POST' && url.pathname === '/admin/storage/scan') return scanRequest(req, env);
+  if (m === 'POST' && url.pathname === '/admin/sales/backfill') return salesBackfill(req, env);
   if (parts[0] === 'admin' && parts[1] === 'protect' && parts.length === 6) {
     if (m === 'PUT') return protectPart(req, env, parts[2], parts[3], parts[4], parts[5]);
     if (m === 'POST' && parts[5] === 'commit') return protectCommit(req, env, ctx, parts[2], parts[3], parts[4]);
@@ -365,7 +372,12 @@ async function uploadSession(req, env) {
   }
   const exp = Math.floor(Date.now() / 1000) + SESSION_TTL;
   const dlv = !!(eid && role === 'member' && (await adminGet(env, `events/${eid}`).catch(() => null))?.delivery);
-  const token = await signToken({ typ: 'up', uid: owner, ...(owner !== uid ? { by: uid } : {}), eid, role, ...(dlv ? { dlv: 1 } : {}), exp }, env.UPLOAD_SECRET);
+  // Tope de originales subidos por día (GB) según el plan de quien es dueño del álbum: frena que se llene el almacenamiento
+  // con archivos que nunca se registran (esos no cuentan en el espacio del plan hasta que los borra la limpieza).
+  const capOwner = owner === uid ? user : await adminGet(env, `users/${owner}`).catch(() => null);
+  const capRules = rulesFor(capOwner || user, await adminGet(env, 'settings/platform').catch(() => null) || {});
+  const cap = isSuper ? 0 : capRules.deliveries > 0 ? 200 : capRules.plan === 'free' ? 10 : 60;
+  const token = await signToken({ typ: 'up', uid: owner, ...(owner !== uid ? { by: uid } : {}), eid, role, ...(dlv ? { dlv: 1 } : {}), ...(cap ? { cap } : {}), exp }, env.UPLOAD_SECRET);
   return json({ token, exp, publicBase: publicBase(req, env) });
 }
 
@@ -407,6 +419,11 @@ async function uploadPhotoPart(req, env, kind, eid, pid, ctx) {
     }
   }
   if (kind === 'original') {
+    // Tope diario por cuenta (los tokens viejos, sin cap, usan 60 GB). El superadmin no tiene tope.
+    const capGB = s.cap ?? 60;
+    if (capGB > 0 && await overBudget(`up/${s.uid}/${new Date().toISOString().slice(0, 10)}`, Number(req.headers.get('Content-Length') || 0), capGB * 1024 ** 3, 86400)) {
+      throw httpError(429, `Llegaste al máximo de ${capGB} GB de fotos subidas por hoy. Si necesitás subir más, escribinos por WhatsApp y lo ampliamos.`);
+    }
     const type = req.headers.get('Content-Type') || 'application/octet-stream';
     await env.PRIVATE.put(base, req.body, { httpMetadata: { contentType: type }, customMetadata: { uid: s.uid } });
     return json({ ok: true });

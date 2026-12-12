@@ -1,7 +1,8 @@
 // Sitio público: inicio con filtros, página de evento y perfil de fotógrafo.
 import {
-  db, collection, doc, getDoc, getDocs, query, where, orderBy, limit, startAfter,
+  db, collection, doc, getDoc, getDocs, query, where, orderBy, limit, startAfter, Timestamp,
 } from './fb.js';
+import { API_BASE } from './api.js';
 import {
   $, $$, esc, fmtDate, parseHash, queryWords, avatarHtml, coverHtml, SOCIALS, toast, errMsg, waLink, normalize, todayIso,
 } from './util.js';
@@ -347,16 +348,30 @@ async function loadPortfolio(user, settings) {
 }
 
 // ---------------------------------------------------------------- directorio
+// Lista de fotógrafos: la arma el Worker (cacheada 10 minutos) para no leer cientos de perfiles en cada visita.
+// Si el Worker no responde, se lee de la base como antes.
+async function loadDirectory() {
+  try {
+    const res = await fetch(`${API_BASE}/directory`);
+    if (!res.ok) throw new Error(String(res.status));
+    const { users } = await res.json();
+    return users.map(u => ({ ...u, role: 'photographer', proUntil: u.proUntilMs ? Timestamp.fromMillis(u.proUntilMs) : null }));
+  } catch {
+    const snap = await getDocs(query(collection(db, 'users'), where('status', '==', 'approved'), limit(500))).catch(() => null);
+    return (snap?.docs || []).map(d => ({ uid: d.id, ...d.data() })).filter(u => u.role === 'photographer');
+  }
+}
+
 async function renderDirectory() {
   document.title = 'Fotógrafos · Quiero Mis Fotos';
   app.innerHTML = '<div class="spinner"></div>';
   const [tax, snap, settings] = await Promise.all([
     loadTaxonomy(),
-    getDocs(query(collection(db, 'users'), where('status', '==', 'approved'), limit(500))).catch(() => null),
+    loadDirectory(),
     loadSettings(),
   ]);
   const featured = u => isFeatured(u, settings);
-  const all = (snap?.docs || []).map(d => ({ uid: d.id, ...d.data() })).filter(u => u.role === 'photographer');
+  const all = snap;
   const sportType = tax.types.find(t => t.id === 'deporte') || tax.types.find(t => ['deporte', 'actividad'].includes(normalize(t.name)));
   const sports = sportType ? tax.tags.filter(g => g.typeId === sportType.id) : [];
   const f = { q: '', sport: '', service: '' };

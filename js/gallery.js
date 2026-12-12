@@ -300,8 +300,8 @@ export function mountGallery(box, { ev, photographers, sets, initialUid = '', in
   window.addEventListener('account:change', () => document.body.contains(box) && loadOwned());
 
   function itemHtml(p, i) {
-    return `<div class="g-item ${cart.has(p.id) ? 'in-cart' : ''}" data-i="${i}" data-id="${p.id}" role="button" tabindex="0" aria-label="Ver foto">
-      <img src="${esc(p.thumbUrl)}" alt="" loading="lazy" decoding="async" draggable="false">
+    return `<div class="g-item ${cart.has(p.id) ? 'in-cart' : ''}" data-i="${i}" data-id="${p.id}">
+      <img src="${esc(p.thumbUrl)}" alt="Ver foto" role="button" tabindex="0" loading="lazy" decoding="async" draggable="false">
       ${p.price > 0 ? `<span class="g-tag">${fmtMoney(p.price)}</span>` : ''}
       ${owned.has(p.id) ? '<span class="g-owned">✓ Ya la compraste</span>' : ''}
       <button class="g-fav ${favs.has(p.id) ? 'on' : ''}" data-favi="${i}" aria-label="Favorita">${favs.has(p.id) ? '♥' : '♡'}</button>
@@ -367,7 +367,8 @@ export function mountGallery(box, { ev, photographers, sets, initialUid = '', in
   }
   $('#g-grid', box).addEventListener('keydown', e => {
     const b = e.target.closest('.g-item');
-    if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openGalleryViewer(+b.dataset.i); }
+    // Solo sobre la foto: Enter en ♡ o + tiene que hacer lo de ese botón, no abrir el visor.
+    if (b && e.target.matches('img[role="button"]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openGalleryViewer(+b.dataset.i); }
   });
 
   // Intento de guardar la foto (clic derecho / mantener apretada): aviso de derechos y la opción de comprarla sin marca.
