@@ -3371,7 +3371,7 @@ async function viewAdminEvents() {
 
 // ================================================================ superadmin: historial de compras
 // Una fila por compra: cliente, álbum, fotógrafo, fotos, forma de pago, estado, descargas. Filtros, totales y CSV.
-// Comisión en %: lo que me queda sobre el total cobrado.
+// Comisión en %: sobre el precio de las fotos (sin el cargo por servicio que paga el comprador), así coincide con el plan.
 const pctTxt = n => `${(Math.round(n * 10) / 10).toString().replace('.', ',')}%`;
 const feePcts = o => (o.platformFee > 0 && o.subtotal > 0 && o.total > 0 ? ` (${pctTxt(o.platformFee / o.subtotal * 100)})` : '');
 const PURCHASE_STATUS = { approved: ['Pagada', 'ok'], pending: ['Pendiente', 'warn'], rejected: ['Rechazada', 'danger'], expired: ['Vencida', 'danger'], refunded: ['Reembolsada', ''] };
