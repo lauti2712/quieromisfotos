@@ -32,15 +32,18 @@ if (EMULATOR) {
 }
 
 // Reemplazo de onSnapshot para un documento: lo relee cada `every` ms y avisa solo cuando cambia. Devuelve la función para cortar.
+// every: ms entre lecturas, o función (ms desde que empezó) -> ms, para espaciarlas con el tiempo.
 export function watchDoc(ref, onNext, onError = () => {}, every = 3000) {
   let stop = false, last, timer;
+  const t0 = Date.now();
   const tick = async () => {
     try {
       const snap = await getDoc(ref);
       const key = JSON.stringify(snap.exists() ? snap.data() : null);
       if (!stop && key !== last) { last = key; onNext(snap); }
     } catch (e) { if (!stop) onError(e); }
-    if (!stop) timer = setTimeout(tick, document.visibilityState === 'visible' ? every : every * 4);
+    const ms = typeof every === 'function' ? every(Date.now() - t0) : every;
+    if (!stop) timer = setTimeout(tick, document.visibilityState === 'visible' ? ms : ms * 4);
   };
   tick();
   return () => { stop = true; clearTimeout(timer); };

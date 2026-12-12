@@ -40,8 +40,53 @@ const OPTIMIZE_MIN_BYTES = 3e6;
 // seed: id de la foto (la marca sale distinta en cada foto y lleva su código corto).
 // protect: configuración de las versiones protegidas (fotos de álbumes: desenfoque real + compresión, ver protect.js).
 //   Sin protect (portfolio, web del fotógrafo) sale la muestra nítida de siempre.
+// Tamaño real de un JPEG (marcador SOF), sin decodificarlo. null si no es JPEG o no se encuentra.
+export async function jpegDims(file) {
+  const buf = new Uint8Array(await file.slice(0, 4 * 1024 * 1024).arrayBuffer());
+  if (buf[0] !== 0xFF || buf[1] !== 0xD8) return null;
+  let i = 2;
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 0xFF) { i++; continue; }
+    const m = buf[i + 1];
+    if (m === 0xFF) { i++; continue; }
+    if (m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7)) { i += 2; continue; }
+    const len = (buf[i + 2] << 8) | buf[i + 3];
+    if ((m >= 0xC0 && m <= 0xC3) || (m >= 0xC5 && m <= 0xC7) || (m >= 0xC9 && m <= 0xCB) || (m >= 0xCD && m <= 0xCF)) {
+      return { height: (buf[i + 5] << 8) | buf[i + 6], width: (buf[i + 7] << 8) | buf[i + 8] };
+    }
+    if (m === 0xDA) return null; // empezó la imagen sin SOF a la vista
+    i += 2 + len;
+  }
+  return null;
+}
+
+// Algunos navegadores (con poca memoria o archivos muy pesados) devuelven la MINIATURA que la cámara guarda dentro del
+// JPEG (160x120) en vez de la foto. Se compara con el tamaño real y se prueba otra forma de leerla; si no se puede, error
+// (nunca se guarda la miniatura como original).
+const tooSmall = (bmp, real) => real && Math.max(bmp.width, bmp.height) < Math.max(real.width, real.height) * 0.5;
+async function decodeFull(file) {
+  const real = /jpe?g/i.test(file.type) || /\.jpe?g$/i.test(file.name || '') ? await jpegDims(file).catch(() => null) : null;
+  let bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  if (!tooSmall(bmp, real)) return bmp;
+  bmp.close?.();
+  bmp = await createImageBitmap(file).catch(() => null);
+  if (bmp && !tooSmall(bmp, real)) return bmp;
+  bmp?.close?.();
+  if (typeof document !== 'undefined') {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      if (!tooSmall({ width: img.naturalWidth, height: img.naturalHeight }, real)) return await createImageBitmap(img);
+    } catch { /* sigue abajo */ } finally { URL.revokeObjectURL(url); }
+    throw new Error(`No se pudo leer la foto completa (el navegador solo leyó la miniatura). Probá subirla desde la compu o desde otro navegador.`);
+  }
+  throw Object.assign(new Error('miniatura'), { fallback: true }); // en el Worker: se reintenta en la página
+}
+
 export async function processFile(file, wm, logo = null, { optimize = false, scan = false, seed = null, side = PREVIEW_SIDE, protect = null } = {}) {
-  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const bmp = await decodeFull(file);
   const width = bmp.width, height = bmp.height;
   try {
     let original = null;

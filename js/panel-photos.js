@@ -4,7 +4,8 @@ import {
 } from './fb.js';
 import { $, $$, esc, toast, errMsg, fmtBytes, setBytes, fmtMoney } from './util.js';
 import { createUploader, fileKey, interruptedUpload, clearInterrupted } from './uploader.js';
-import { uploadSession, postWithToken, loadLogoBitmap } from './api.js';
+import { uploadSession, postWithToken, loadLogoBitmap, putBlob } from './api.js';
+import { processFile } from './image-proc.js';
 import { DEFAULT_WATERMARK, wantsLogo } from './watermark.js';
 import { protectOf } from './protect.js';
 import { albumBytesLimit } from './data.js';
@@ -52,6 +53,7 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
         <span>💾 <strong>No borres los originales de tu computadora o disco.</strong> Los guardamos para vender y entregar las fotos mientras el álbum está a la venta, pero no garantizamos que queden guardados para siempre (se borran cuando el álbum se cierra o vence).</span>
       </div>`}
       <div id="up-cut"></div>
+      <div id="up-fix"></div>
       <p class="muted small mobile-only" style="margin:6px 0 0">📱 Desde el celular: dejá esta pantalla abierta mientras sube (si bloqueás el celular o cambiás de app, se pausa). Si se corta la conexión o volvés después, sigue sola desde donde quedó.</p>
       <div id="up-big" class="up-big hidden"></div>
       <div id="up-status" class="hidden">
@@ -293,6 +295,51 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
   if (activeUploader?.busy() && activeUploader.eventId === ev.id && (activeUploader.team || '') === team) { up = activeUploader; up.setHandlers(handlers); }
   else if (dlv) up = activeUploader = createUploader({ eventId: ev.id, uid, team, wm: null, logo: null, optimize: settings.optimizeOriginals !== false, bibs: false, faces: settings.selfieEnabled !== false && set.selfie !== false, protect: null, side: 1600, ...handlers });
   else up = activeUploader = createUploader({ eventId: ev.id, uid, team, wm: bibs && settings.bibsEnabled !== false ? { ...wm, mesh: false } : wm, logo, optimize: settings.optimizeOriginals !== false, bibs: bibs && settings.bibsEnabled !== false, faces: settings.selfieEnabled !== false && set.selfie !== false, protect: protectOf(settings, set.protectLevel), ...handlers });
+  if (!dlv) drawRepair().catch(e => console.warn('reparar', e));
+  // Fotos que se subieron dañadas: el navegador guardó la miniatura de la cámara (160x120) en vez de la foto.
+  // Se vuelven a elegir los archivos (se reconocen por nombre y peso) y se suben encima, en las mismas claves.
+  async function drawRepair() {
+    const fixBox = $('#up-fix', box);
+    if (!fixBox) return;
+    const snap = await getDocs(query(collection(db, 'photos'), where('eventId', '==', ev.id), where('photographerUid', '==', uid)));
+    const broken = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .filter(p => p.width && Math.max(p.width, p.height) < 400 && (p.fileBytes || 0) > 1e6 && !p.originalDeleted);
+    if (!broken.length) { fixBox.innerHTML = ''; return; }
+    fixBox.innerHTML = `<div class="notice danger stack" style="margin:8px 0 0;gap:8px">
+      <span>⚠️ <strong>${broken.length} foto${broken.length === 1 ? '' : 's'} se subi${broken.length === 1 ? 'ó' : 'eron'} dañada${broken.length === 1 ? '' : 's'}</strong>: el navegador guardó solo una miniatura y se ve${broken.length === 1 ? '' : 'n'} pixelada${broken.length === 1 ? '' : 's'} (también para quien la${broken.length === 1 ? '' : 's'} compró). Volvé a elegir ${broken.length === 1 ? 'ese archivo' : 'esos archivos'} y la${broken.length === 1 ? '' : 's'} reparamos: las compras ya hechas pasan a bajar la foto buena.</span>
+      <span class="small">${broken.slice(0, 40).map(p => esc(p.fileName || p.id)).join(', ')}${broken.length > 40 ? '…' : ''}</span>
+      <span class="small">Si podés, hacelo desde la compu. Podés elegir la carpeta entera: solo se toman estas fotos.</span>
+      <div class="row" style="gap:6px"><label class="btn sm primary" style="margin:0">🛠️ Elegir las fotos para reparar<input type="file" id="fix-files" multiple accept="image/jpeg,.jpg,.jpeg" hidden></label><span class="small" id="fix-st"></span></div></div>`;
+    $('#fix-files', fixBox).onchange = async e => {
+      const files = [...e.target.files];
+      e.target.value = '';
+      const byKey = new Map(files.map(f => [`${f.name.slice(0, 120)}|${f.size}`, f]));
+      const todo = broken.map(p => [p, byKey.get(`${p.fileName}|${p.fileBytes}`)]).filter(([, f]) => f);
+      const st = $('#fix-st', fixBox);
+      if (!todo.length) { toast('Ninguno de esos archivos coincide con las fotos dañadas (mismo nombre y peso).', 'error'); return; }
+      let ok = 0, fail = 0, lastErr = '';
+      const prot = protectOf(settings, set.protectLevel);
+      const wmUse = bibs && settings.bibsEnabled !== false ? { ...wm, mesh: false } : wm;
+      for (const [p, f] of todo) {
+        st.textContent = `Reparando ${ok + fail + 1} de ${todo.length}…`;
+        try {
+          const r = await processFile(f, wmUse, logo, { optimize: settings.optimizeOriginals !== false, seed: p.id, protect: prot });
+          if (Math.max(r.width, r.height) < 400) throw new Error('El navegador volvió a leer solo la miniatura. Probá desde la compu.');
+          const ses = await uploadSession(ev.id, team);
+          const vq = r.pv ? `?v=${r.pv}` : '';
+          await putBlob(`/upload/preview/${ev.id}/${p.id}${vq}`, r.preview, ses.token);
+          await putBlob(`/upload/thumb/${ev.id}/${p.id}${vq}`, r.thumb, ses.token);
+          await putBlob(`/upload/original/${ev.id}/${p.id}`, r.original || f, ses.token);
+          await postWithToken(`/photos/${ev.id}/${p.id}/repair`, { width: r.width, height: r.height }, ses.token);
+          ok++;
+        } catch (err) { fail++; lastErr = errMsg(err); }
+      }
+      st.textContent = '';
+      toast(fail ? `Se repararon ${ok}; fallaron ${fail}: ${lastErr}` : `✅ Listo: se repararon ${ok} foto${ok === 1 ? '' : 's'}.`, fail ? 'error' : '');
+      drawRepair();
+    };
+  }
+
   let drawT;
   const scheduleDraw = () => { clearTimeout(drawT); drawT = setTimeout(() => document.body.contains(box) && draw(), 400); };
 
