@@ -134,7 +134,13 @@ export function errMsg(e) {
     'auth/billing-not-enabled': 'El ingreso con celular todavía no está habilitado.',
     unavailable: 'Sin conexión. Probá de nuevo.',
   };
-  return map[code] || e?.message || String(e);
+  if (map[code]) return map[code];
+  const msg = e?.message || String(e ?? '');
+  // Fallas de red del navegador (fetch al Worker o a Firestore): vienen en inglés y según el navegador.
+  if (code === 'auth/network-request-failed' || /^(Failed to fetch|Load failed|NetworkError|Network request failed)/i.test(msg)) {
+    return 'Sin conexión. Revisá tu internet y probá de nuevo.';
+  }
+  return msg;
 }
 
 export function debounce(fn, ms = 300) {

@@ -1587,7 +1587,7 @@ async function viewSales() {
     ${waiting.length ? `<div class="card stack"><h2 style="margin:0">🏦 Transferencias por recibir</h2>
       <p class="muted small" style="margin:0">Se acreditan solas cuando entra a tu Mercado Pago el monto exacto (con los centavos). Si te transfirieron otro monto o desde otra cuenta, confirmalo a mano.</p>
       ${waiting.map(o => `<div class="item-row"><div class="grow"><strong>$ ${Number(o.transferAmount || 0).toLocaleString('es-AR', { minimumFractionDigits: 2 })}</strong> · ${esc(o.eventName)} · ${o.count} foto${o.count === 1 ? '' : 's'}<br>
-        <span class="muted small">${esc(fmtTs(o.createdAt))} · ${o.status === 'expired' ? 'venció el plazo' : `vence ${esc(fmtTs(o.transferExpiresAt))}`}</span></div>
+        <span class="muted small">${esc(fmtTs(o.createdAt))} · ${o.status === 'expired' ? 'venció el plazo' : `vence ${esc(fmtTs(o.transferExpiresAt))}`}</span>${o.transferHintPaymentId ? '<br><span class="small" style="color:var(--warn)">💡 Entró a tu Mercado Pago una transferencia por el total sin los centavos: si es de este comprador, confirmala.</span>' : ''}</div>
         <button class="btn sm ok" data-markpaid="${o.id}">Marcar como pagado</button></div>`).join('')}</div>` : ''}
     <div class="stats">
       <div class="stat"><span class="muted small">Ventas pagadas</span><strong>${paid.length}</strong></div>

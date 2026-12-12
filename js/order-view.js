@@ -90,6 +90,8 @@ export async function renderOrder(app, orderId, query) {
     if (first && o.status === 'pending' && !synced) { synced = true; sync(); }
     first = false;
     draw(app, o);
+    // Pedido terminado: ya no cambia, se deja de consultar (cada lectura cuesta).
+    if (['approved', 'refunded', 'expired'].includes(o.status)) { unsub?.(); unsub = null; }
   }, err => {
     // Corte pasajero con el pedido ya en pantalla (ej. Chrome de iPhone corta las consultas al arrancar una descarga):
     // se deja lo que se ve y la próxima consulta lo actualiza.
@@ -103,7 +105,7 @@ export async function renderOrder(app, orderId, query) {
       return;
     }
     app.innerHTML = `<div class="notice danger">${esc(errMsg(err))}</div>`;
-  });
+  }, t => (t < 2 * 60_000 ? 3000 : t < 15 * 60_000 ? 10_000 : 30_000)); // al volver de pagar, seguido; después, cada vez menos
 }
 
 // Datos para transferir: alias del fotógrafo y monto exacto (los centavos identifican el pedido).

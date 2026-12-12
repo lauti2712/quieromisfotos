@@ -81,6 +81,8 @@ label.field .hint { font-weight: 400; color: var(--muted); font-size: .82rem; }
 input[type=text], input[type=search], input[type=email], input[type=password], input[type=number], input[type=date], input[type=url], input[type=tel], select, textarea {
   width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; }
 textarea { min-height: 80px; resize: vertical; }
+/* iPhone hace zoom al tocar un campo con letra de menos de 16px */
+@media (max-width: 640px) { input, select, textarea { font-size: 16px; } }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
 .check { display: flex; gap: 8px; align-items: center; font-weight: 500; cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--accent); }
@@ -276,7 +278,7 @@ dialog .dlg-foot { padding: 14px 18px; border-top: 1px solid var(--border); disp
 .cart-thumbs { display: flex; gap: 6px; flex-wrap: wrap; }
 .cart-thumb { position: relative; width: 84px; aspect-ratio: 3/2; border-radius: 8px; overflow: hidden; background: var(--surface-2); }
 .cart-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.cart-thumb button { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; cursor: pointer; }
+.cart-thumb button { position: absolute; top: 3px; right: 3px; width: 30px; height: 30px; border-radius: 50%; border: 0; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; cursor: pointer; }
 .breakdown { display: grid; gap: 6px; border-top: 1px solid var(--border); padding-top: 10px; }
 .bd-row { display: flex; justify-content: space-between; gap: 10px; }
 .bd-row.ok { color: var(--ok); }
@@ -695,8 +697,10 @@ body:not(.with-tabbar) .up-fab { bottom: calc(16px + env(safe-area-inset-bottom)
   .gallery-card .filter-row::-webkit-scrollbar { display: none; }
   .gallery-card .filter-row > * { flex: 0 0 auto; white-space: nowrap; }
   .gallery-card .g-price { padding: 8px 10px; margin-bottom: 8px; font-size: .9rem; }
-  .g-add, .g-fav { width: 30px; height: 30px; font-size: 16px; background: rgba(0,0,0,.4); }
+  .g-add, .g-fav { width: 34px; height: 34px; font-size: 18px; background: rgba(0,0,0,.4); }
 }
+/* Zona para tocar más grande que el botón (llega a ~44px) sin tapar más la foto */
+.g-add::after, .g-fav::after, .cart-thumb button::after { content: ''; position: absolute; inset: -6px; }
 
 /* Carrito: tranquilidad antes de pagar */
 .cart-assure { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; padding: 8px 10px; border-radius: 10px; background: var(--ok-soft); color: var(--text); }

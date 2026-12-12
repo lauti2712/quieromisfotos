@@ -488,3 +488,18 @@ test('álbum privado con venta: lo ve y lo lista solo quien tiene permiso (privG
   await env.withSecurityRulesDisabled(async ctx => setDoc(doc(ctx.firestore(), 'photos/pubp'), { eventId: 'pub', photographerUid: 'ana', hidden: false }));
   await assertFails(updateDoc(doc(user('ana'), 'photos/pubp'), { off: true }));
 });
+
+test('suscripción: el fotógrafo lee la suya y no la de otro; nadie la escribe desde el navegador', async () => {
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), 'subscriptions/ana'), { status: 'authorized', plan: 'web' }));
+  await assertSucceeds(getDoc(doc(user('ana'), 'subscriptions/ana')));
+  await assertFails(getDoc(doc(user('beto'), 'subscriptions/ana')));
+  await assertFails(getDoc(doc(as(), 'subscriptions/ana')));
+  await assertSucceeds(getDoc(doc(as(SUPER), 'subscriptions/ana')));
+  await assertFails(setDoc(doc(user('ana'), 'subscriptions/ana'), { status: 'authorized' }));
+});
+
+test('el fotógrafo no se marca como cuenta de ejemplo (demo) ni toca el aviso de alta', async () => {
+  await assertFails(updateDoc(doc(user('ana'), 'users/ana'), { demo: true }));
+  await assertFails(updateDoc(doc(user('ana'), 'users/ana'), { signupNotifiedAt: new Date() }));
+  await assertSucceeds(updateDoc(doc(user('ana'), 'users/ana'), { bio: 'Hola' }));
+});
