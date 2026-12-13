@@ -168,7 +168,9 @@ async function loadEvents(tax) {
   try {
     const snap = await getDocs(query(collection(db, 'events'), ...cons));
     cursor = snap.docs[snap.docs.length - 1] || cursor;
+    // Los que ya pasaron y no tienen fotos no se listan (siguen entrando por su link y en el calendario).
     const evs = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(ev =>
+      (ev.photoCount > 0 || (ev.date || '') >= todayIso()) &&
       tagIds.every(id => (ev.tagIds || []).includes(id)) &&
       words.every(w => (ev.searchTokens || []).includes(w)));
     results.insertAdjacentHTML('beforeend', evs.map(ev => eventCard(ev, tax)).join(''));
