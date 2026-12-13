@@ -478,7 +478,7 @@ body:has(.lightbox, .intro, dialog[open]) .wa-bubble { display: none; }
 .inc-plan { background: #3b82f6; }
 .inc-legend { display: flex; gap: 14px; flex-wrap: wrap; }
 .inc-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
-.inc-tip { margin-top: 10px; min-height: 2.9em; line-height: 1.45; }
+.inc-tip { position: fixed; z-index: 60; transform: translate(-50%, -100%); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; line-height: 1.45; box-shadow: 0 8px 24px rgba(0,0,0,.3); pointer-events: none; white-space: nowrap; }
 .inc-labels span { white-space: normal; line-height: 1.25; }
 .inc-labels b { display: block; font-weight: 700; color: var(--text); font-size: .68rem; white-space: nowrap; }
 .inc-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; vertical-align: 0; }

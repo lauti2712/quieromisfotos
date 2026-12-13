@@ -3708,23 +3708,29 @@ function drawIncomeMonths(byMonth, planItems, err = '') {
   const pct = v => (v / max) * 100;
   box.innerHTML = `
     <div class="inc-legend small"><span><i class="inc-com"></i> Comisiones y extensiones</span><span><i class="inc-plan"></i> Planes${planItems ? '' : ' <span class="muted">(cargando…)</span>'}</span></div>
-    <div class="inc-tip small"></div>
     <div class="inc-chart">${months.map((m, i) => `<div class="inc-col" data-mi="${i}" tabindex="0">
         <span class="inc-plan" style="height:${pct(m.plans)}%"></span><span class="inc-com" style="height:${m.com + m.plans ? Math.max(pct(m.com), m.com ? 1 : 0) : 1}%"></span></div>`).join('')}
 </div>
     <div class="spark-labels inc-labels">${months.map(m => `<span>${m.label}<b>${planItems || !(m.com) ? shortMoney(m.com + m.plans) : '…'}</b></span>`).join('')}</div>
     ${err ? `<p class="notice warn small" style="margin:6px 0 0">No se pudieron traer los cobros de planes: ${esc(err)}</p>` : ''}`;
-  const tip = $('.inc-tip', box), chart = $('.inc-chart', box);
+  $('#inc-tip')?.remove();
+  document.body.insertAdjacentHTML('beforeend', '<div class="inc-tip small" id="inc-tip" hidden></div>');
+  const tip = $('#inc-tip'), chart = $('.inc-chart', box);
+  const place = (x, y) => { tip.style.left = `${Math.min(Math.max(x, tip.offsetWidth / 2 + 8), innerWidth - tip.offsetWidth / 2 - 8)}px`; tip.style.top = `${y - 12}px`; };
   const show = col => {
     const m = months[+col.dataset.mi];
-    tip.innerHTML = `<strong style="text-transform:capitalize">${esc(m.long)}</strong> · Total <strong>${fmtMoney(m.com + m.plans)}</strong><br><span class="inc-dot inc-com"></span> Comisiones y extensiones ${fmtMoney(m.com)} · <span class="inc-dot inc-plan"></span> Planes ${planItems ? fmtMoney(m.plans) : '…'} · <span class="muted">vendido ${fmtMoney(m.gmv)}</span>`;
+    tip.innerHTML = `<strong style="text-transform:capitalize">${esc(m.long)}</strong><br>Total <strong>${fmtMoney(m.com + m.plans)}</strong><br><span class="inc-dot inc-com"></span> Comisiones y extensiones ${fmtMoney(m.com)}<br><span class="inc-dot inc-plan"></span> Planes ${planItems ? fmtMoney(m.plans) : '…'}<br><span class="muted">Vendido por los fotógrafos ${fmtMoney(m.gmv)}</span>`;
+    tip.hidden = false;
     $$('.inc-col', box).forEach(x => x.classList.toggle('on', x === col));
   };
-  const last = $$('.inc-col', box).pop();
-  $$('.inc-col', box).forEach(col => { col.onmouseenter = () => show(col); col.onfocus = () => show(col); col.onclick = () => show(col); });
-  // Arriba de las barras (no las tapa): por defecto el mes actual.
-  chart.onmouseleave = () => show(last);
-  show(last);
+  const hide = () => { tip.hidden = true; $$('.inc-col', box).forEach(x => x.classList.remove('on')); };
+  // Sigue al cursor (encima). En el celular, al tocar: arriba de la barra tocada.
+  $$('.inc-col', box).forEach(col => {
+    col.onmousemove = e => { show(col); place(e.clientX, e.clientY); };
+    col.onclick = e => { show(col); const r = col.getBoundingClientRect(); place(r.left + r.width / 2, e.pointerType === 'mouse' ? e.clientY : r.top + r.height - col.lastElementChild.offsetHeight - col.firstElementChild.offsetHeight); };
+  });
+  chart.onmouseleave = hide;
+  addEventListener('scroll', hide, { passive: true, once: true });
 }
 async function viewAdminMetrics() {
   const [os, xs, us] = await Promise.all([
@@ -3784,7 +3790,7 @@ async function viewAdminMetrics() {
       <button class="btn sm primary">Ver</button></form>` : ''}
     <p class="muted small" style="margin:-6px 0 12px">Período: <strong>${esc(win.label)}</strong>${all.length >= 2000 ? ' · se cuentan las últimas 2.000 ventas' : ''}.</p>
     <div class="stats">
-      <div class="stat" id="m-income" role="button" tabindex="0" style="cursor:pointer" title="Ver acreditaciones y retiros"><span class="muted small">Tus ingresos ›</span><strong>${fmtMoney(commission + extRevenue)}</strong><span class="muted small">comisiones ${fmtMoney(commission)} · extensiones ${fmtMoney(extRevenue)}</span></div>
+      <div class="stat" id="m-income" role="button" tabindex="0" style="cursor:pointer" title="Ver acreditaciones y retiros"><span class="muted small">Tus ingresos (${esc(win.label)}) ›</span><strong id="m-inc-total">${fmtMoney(commission + extRevenue)}</strong><span class="muted small" id="m-inc-sub">comisiones ${fmtMoney(commission)} · extensiones ${fmtMoney(extRevenue)} · planes …</span></div>
       <div class="stat"><span class="muted small">Vendido por los fotógrafos</span><strong>${fmtMoney(sum(orders, o => o.total))}</strong><span class="muted small">${orders.length} ventas · ${sum(orders, o => o.count)} fotos</span></div>
       <div class="stat"><span class="muted small">Compradores</span><strong>${buyers}</strong><span class="muted small">ticket promedio ${fmtMoney(orders.length ? sum(orders, o => o.total) / orders.length : 0)}</span></div>
       <div class="stat"><span class="muted small">Fotógrafos</span><strong>${approvedPh.length}</strong><span class="muted small">${selling.size} con ventas en el período · ${users.filter(u => u.status === 'pending').length} pendientes</span></div>
@@ -3798,7 +3804,12 @@ async function viewAdminMetrics() {
   // Cobros de los planes (los consulta el Worker a Mercado Pago): se suman arriba de las comisiones cuando llegan.
   if (planPays && Date.now() - (planPays.t || 0) > 5 * 60000) planPays = null;
   (planPays ? Promise.resolve() : apiGet('/admin/plan-payments').then(r => { planPays = { ...r, t: Date.now() }; }))
-    .then(() => drawIncomeMonths(byMonth, planPays.items || []), e => drawIncomeMonths(byMonth, [], errMsg(e)));
+    .then(() => {
+      drawIncomeMonths(byMonth, planPays.items || []);
+      const plansWin = (planPays.items || []).filter(p => inWin(Date.parse(p.at))).reduce((a, p) => a + (p.amount || 0), 0);
+      if ($('#m-inc-total')) $('#m-inc-total').textContent = fmtMoney(commission + extRevenue + plansWin);
+      if ($('#m-inc-sub')) $('#m-inc-sub').textContent = `comisiones ${fmtMoney(commission)} · extensiones ${fmtMoney(extRevenue)} · planes ${fmtMoney(plansWin)}`;
+    }, e => { drawIncomeMonths(byMonth, [], errMsg(e)); if ($('#m-inc-sub')) $('#m-inc-sub').textContent = `comisiones ${fmtMoney(commission)} · extensiones ${fmtMoney(extRevenue)} · planes: sin datos`; });
   $$('[data-r]').forEach(b => b.onclick = () => {
     const r = b.dataset.r;
     metricsRange = ['today', 'yesterday', 'custom'].includes(r) ? r : Number(r);
