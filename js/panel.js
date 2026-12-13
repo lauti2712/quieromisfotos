@@ -3697,6 +3697,32 @@ function metricsWindow() {
   }
   return { from: metricsRange ? Date.now() - metricsRange * DAY : 0, to: Infinity, label: metricsRange ? `últimos ${metricsRange} días` : 'todo' };
 }
+// Barras apiladas por mes: comisiones + extensiones (naranja) y planes (azul). Al pasar el cursor (o tocar) muestra los montos.
+function drawIncomeMonths(byMonth, planItems, err = '') {
+  const box = $('#m-months');
+  if (!box) return;
+  const months = byMonth.map(m => ({ ...m, plans: (planItems || []).filter(p => { const t = Date.parse(p.at); return t >= m.from && t < m.to; }).reduce((a, p) => a + (p.amount || 0), 0) }));
+  const max = Math.max(1, ...months.map(m => m.com + m.plans));
+  const pct = v => (v / max) * 100;
+  box.innerHTML = `
+    <div class="inc-legend small"><span><i class="inc-com"></i> Comisiones y extensiones</span><span><i class="inc-plan"></i> Planes${planItems ? '' : ' <span class="muted">(cargando…)</span>'}</span></div>
+    <div class="inc-chart">${months.map((m, i) => `<div class="inc-col" data-mi="${i}" tabindex="0">
+        <span class="inc-plan" style="height:${pct(m.plans)}%"></span><span class="inc-com" style="height:${m.com + m.plans ? Math.max(pct(m.com), m.com ? 1 : 0) : 1}%"></span></div>`).join('')}
+      <div class="inc-tip" hidden></div></div>
+    <div class="spark-labels">${months.map(m => `<span>${m.label}</span>`).join('')}</div>
+    ${err ? `<p class="notice warn small" style="margin:6px 0 0">No se pudieron traer los cobros de planes: ${esc(err)}</p>` : ''}`;
+  const tip = $('.inc-tip', box), chart = $('.inc-chart', box);
+  const show = col => {
+    const m = months[+col.dataset.mi];
+    tip.innerHTML = `<strong>${esc(m.long)}</strong><br>Total: <strong>${fmtMoney(m.com + m.plans)}</strong><br>💰 Comisiones y extensiones: ${fmtMoney(m.com)}<br>⭐ Planes: ${planItems ? fmtMoney(m.plans) : '…'}<br><span class="muted">Vendido por los fotógrafos: ${fmtMoney(m.gmv)}</span>`;
+    tip.hidden = false;
+    const c = chart.getBoundingClientRect(), r = col.getBoundingClientRect();
+    tip.style.left = `${Math.min(Math.max(0, r.left - c.left + r.width / 2 - tip.offsetWidth / 2), c.width - tip.offsetWidth)}px`;
+    $$('.inc-col', box).forEach(x => x.classList.toggle('on', x === col));
+  };
+  $$('.inc-col', box).forEach(col => { col.onmouseenter = () => show(col); col.onfocus = () => show(col); col.onclick = () => show(col); });
+  chart.onmouseleave = () => { tip.hidden = true; $$('.inc-col', box).forEach(x => x.classList.remove('on')); };
+}
 async function viewAdminMetrics() {
   const [os, xs, us] = await Promise.all([
     getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(2000))),
@@ -3729,9 +3755,9 @@ async function viewAdminMetrics() {
     const end = months[i + 1]?.getTime() || Infinity;
     const l = all.filter(o => ts(o) >= d.getTime() && ts(o) < end);
     const e = exts.filter(x => { const t = x.paidAt?.toMillis?.() || 0; return t >= d.getTime() && t < end; });
-    return { label: d.toLocaleDateString('es-AR', { month: 'short' }), v: sum(l, o => o.platformFee) + sum(e, x => x.price), gmv: sum(l, o => o.total) };
+    return { label: d.toLocaleDateString('es-AR', { month: 'short' }), long: d.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }),
+      from: d.getTime(), to: end, com: sum(l, o => o.platformFee) + sum(e, x => x.price), plans: 0, gmv: sum(l, o => o.total) };
   });
-  const maxM = Math.max(1, ...byMonth.map(m => m.v));
   const group = (key, name) => {
     const m = new Map();
     for (const o of orders) {
@@ -3762,12 +3788,14 @@ async function viewAdminMetrics() {
       <div class="stat" id="m-plans" role="button" tabindex="0" style="cursor:pointer" title="Ver fotógrafos con plan"><span class="muted small">Planes pagos ›</span><strong>${paid.length}</strong><span class="muted small">≈ ${fmtMoney(mrr)}/mes · ${active.length - paid.length} cortesía${active.length - paid.length === 1 ? '' : 's'}</span></div>
     </div>
 
-    <div class="card"><h2>Tus ingresos por mes</h2>
-      <div class="spark tall">${byMonth.map(m => `<span style="height:${Math.max(2, (m.v / maxM) * 100)}%" title="${m.label}: ${fmtMoney(m.v)} (vendido ${fmtMoney(m.gmv)})"></span>`).join('')}</div>
-      <div class="spark-labels">${byMonth.map(m => `<span>${m.label}</span>`).join('')}</div>
-      <p class="muted small">Comisiones + extensiones. Los planes (Pro/Web) se suman cuando se cobren por Mercado Pago.</p></div>
+    <div class="card"><h2>Tus ingresos por mes</h2><div id="m-months"></div></div>
     <div class="card"><h2>Por fotógrafo</h2>${table(group('photographerUid', 'photographerName'), 'Fotógrafo')}</div>
     <div class="card"><h2>Por evento</h2>${table(group('eventId', 'eventName'), 'Evento')}</div>`;
+  drawIncomeMonths(byMonth, null);
+  // Cobros de los planes (los consulta el Worker a Mercado Pago): se suman arriba de las comisiones cuando llegan.
+  if (planPays && Date.now() - (planPays.t || 0) > 5 * 60000) planPays = null;
+  (planPays ? Promise.resolve() : apiGet('/admin/plan-payments').then(r => { planPays = { ...r, t: Date.now() }; }))
+    .then(() => drawIncomeMonths(byMonth, planPays.items || []), e => drawIncomeMonths(byMonth, [], errMsg(e)));
   $$('[data-r]').forEach(b => b.onclick = () => {
     const r = b.dataset.r;
     metricsRange = ['today', 'yesterday', 'custom'].includes(r) ? r : Number(r);
