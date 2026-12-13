@@ -3706,22 +3706,23 @@ function drawIncomeMonths(byMonth, planItems, err = '') {
   const pct = v => (v / max) * 100;
   box.innerHTML = `
     <div class="inc-legend small"><span><i class="inc-com"></i> Comisiones y extensiones</span><span><i class="inc-plan"></i> Planes${planItems ? '' : ' <span class="muted">(cargando…)</span>'}</span></div>
+    <div class="inc-tip small"></div>
     <div class="inc-chart">${months.map((m, i) => `<div class="inc-col" data-mi="${i}" tabindex="0">
         <span class="inc-plan" style="height:${pct(m.plans)}%"></span><span class="inc-com" style="height:${m.com + m.plans ? Math.max(pct(m.com), m.com ? 1 : 0) : 1}%"></span></div>`).join('')}
-      <div class="inc-tip" hidden></div></div>
+</div>
     <div class="spark-labels">${months.map(m => `<span>${m.label}</span>`).join('')}</div>
     ${err ? `<p class="notice warn small" style="margin:6px 0 0">No se pudieron traer los cobros de planes: ${esc(err)}</p>` : ''}`;
   const tip = $('.inc-tip', box), chart = $('.inc-chart', box);
   const show = col => {
     const m = months[+col.dataset.mi];
-    tip.innerHTML = `<strong>${esc(m.long)}</strong><br>Total: <strong>${fmtMoney(m.com + m.plans)}</strong><br>💰 Comisiones y extensiones: ${fmtMoney(m.com)}<br>⭐ Planes: ${planItems ? fmtMoney(m.plans) : '…'}<br><span class="muted">Vendido por los fotógrafos: ${fmtMoney(m.gmv)}</span>`;
-    tip.hidden = false;
-    const c = chart.getBoundingClientRect(), r = col.getBoundingClientRect();
-    tip.style.left = `${Math.min(Math.max(0, r.left - c.left + r.width / 2 - tip.offsetWidth / 2), c.width - tip.offsetWidth)}px`;
+    tip.innerHTML = `<strong style="text-transform:capitalize">${esc(m.long)}</strong> · Total <strong>${fmtMoney(m.com + m.plans)}</strong><br><span class="inc-dot inc-com"></span> Comisiones y extensiones ${fmtMoney(m.com)} · <span class="inc-dot inc-plan"></span> Planes ${planItems ? fmtMoney(m.plans) : '…'} · <span class="muted">vendido ${fmtMoney(m.gmv)}</span>`;
     $$('.inc-col', box).forEach(x => x.classList.toggle('on', x === col));
   };
+  const last = $$('.inc-col', box).pop();
   $$('.inc-col', box).forEach(col => { col.onmouseenter = () => show(col); col.onfocus = () => show(col); col.onclick = () => show(col); });
-  chart.onmouseleave = () => { tip.hidden = true; $$('.inc-col', box).forEach(x => x.classList.remove('on')); };
+  // Arriba de las barras (no las tapa): por defecto el mes actual.
+  chart.onmouseleave = () => show(last);
+  show(last);
 }
 async function viewAdminMetrics() {
   const [os, xs, us] = await Promise.all([
