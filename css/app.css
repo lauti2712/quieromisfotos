@@ -479,6 +479,8 @@ body:has(.lightbox, .intro, dialog[open]) .wa-bubble { display: none; }
 .inc-legend { display: flex; gap: 14px; flex-wrap: wrap; }
 .inc-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
 .inc-tip { margin-top: 10px; min-height: 2.9em; line-height: 1.45; }
+.inc-labels span { white-space: normal; line-height: 1.25; }
+.inc-labels b { display: block; font-weight: 700; color: var(--text); font-size: .68rem; white-space: nowrap; }
 .inc-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; vertical-align: 0; }
 .spark-labels { display: flex; gap: 3px; margin-top: 4px; }
 .spark-labels span { flex: 1; text-align: center; font-size: .7rem; color: var(--muted); white-space: nowrap; overflow: hidden; }

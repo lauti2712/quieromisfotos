@@ -3698,6 +3698,8 @@ function metricsWindow() {
   return { from: metricsRange ? Date.now() - metricsRange * DAY : 0, to: Infinity, label: metricsRange ? `últimos ${metricsRange} días` : 'todo' };
 }
 // Barras apiladas por mes: comisiones + extensiones (naranja) y planes (azul). Al pasar el cursor (o tocar) muestra los montos.
+// $ corto para que entre debajo de cada mes: $850 · $12,3 mil · $1,2 M.
+const shortMoney = v => (!v ? '$0' : v >= 1e6 ? `$${(Math.round(v / 1e5) / 10).toString().replace('.', ',')} M` : v >= 1e4 ? `$${Math.round(v / 1e3)} mil` : v >= 1e3 ? `$${(Math.round(v / 100) / 10).toString().replace('.', ',')} mil` : `$${Math.round(v)}`);
 function drawIncomeMonths(byMonth, planItems, err = '') {
   const box = $('#m-months');
   if (!box) return;
@@ -3710,7 +3712,7 @@ function drawIncomeMonths(byMonth, planItems, err = '') {
     <div class="inc-chart">${months.map((m, i) => `<div class="inc-col" data-mi="${i}" tabindex="0">
         <span class="inc-plan" style="height:${pct(m.plans)}%"></span><span class="inc-com" style="height:${m.com + m.plans ? Math.max(pct(m.com), m.com ? 1 : 0) : 1}%"></span></div>`).join('')}
 </div>
-    <div class="spark-labels">${months.map(m => `<span>${m.label}</span>`).join('')}</div>
+    <div class="spark-labels inc-labels">${months.map(m => `<span>${m.label}<b>${planItems || !(m.com) ? shortMoney(m.com + m.plans) : '…'}</b></span>`).join('')}</div>
     ${err ? `<p class="notice warn small" style="margin:6px 0 0">No se pudieron traer los cobros de planes: ${esc(err)}</p>` : ''}`;
   const tip = $('.inc-tip', box), chart = $('.inc-chart', box);
   const show = col => {
