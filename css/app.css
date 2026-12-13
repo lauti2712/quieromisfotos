@@ -469,6 +469,16 @@ body:has(.lightbox, .intro, dialog[open]) .wa-bubble { display: none; }
 .step.ok .step-n { background: var(--accent); color: #fff; }
 .step.ok strong { color: var(--muted); font-weight: 500; }
 .spark.tall { height: 120px; }
+.inc-chart { position: relative; display: flex; align-items: stretch; gap: 3px; height: 160px; margin-top: 8px; }
+.inc-col { flex: 1; min-width: 4px; display: flex; flex-direction: column; justify-content: flex-end; cursor: pointer; border-radius: 4px 4px 0 0; outline: none; }
+.inc-col > span { display: block; width: 100%; }
+.inc-col > span:first-child { border-radius: 3px 3px 0 0; }
+.inc-col.on, .inc-col:focus-visible { background: var(--surface-2); }
+.inc-com { background: var(--accent); }
+.inc-plan { background: #3b82f6; }
+.inc-legend { display: flex; gap: 14px; flex-wrap: wrap; }
+.inc-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
+.inc-tip { position: absolute; top: 0; z-index: 5; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: .8rem; line-height: 1.45; box-shadow: 0 8px 24px rgba(0,0,0,.25); pointer-events: none; white-space: nowrap; }
 .spark-labels { display: flex; gap: 3px; margin-top: 4px; }
 .spark-labels span { flex: 1; text-align: center; font-size: .7rem; color: var(--muted); white-space: nowrap; overflow: hidden; }
 
