@@ -3338,10 +3338,10 @@ async function viewAdminPhotographers() {
 // ================================================================ superadmin: eventos
 let adminEvFilter = 'all';
 async function viewAdminEvents() {
-  // Vistas (stats/{eventId}), fotos vendidas (suma de los álbumes), fotógrafos y si ya se subió a Instagram.
+  // Vistas (stats/{eventId}), fotos vendidas (salesStats, una por evento y fotógrafo), fotógrafos y si ya se subió a Instagram.
   const [snap, setS, usS, igS] = await Promise.all([
     getDocs(query(collection(db, 'events'), orderBy('date', 'desc'), limit(300))),
-    getDocs(collectionGroup(db, 'sets')).catch(() => null),
+    getDocs(collection(db, 'salesStats')).catch(() => null),
     getDocs(query(collection(db, 'users'), where('role', 'in', ['photographer', 'superadmin']))).catch(() => null),
     getDocs(collection(db, 'igPosts')).catch(() => null),
   ]);
@@ -3352,7 +3352,7 @@ async function viewAdminEvents() {
   const stDocs = (await Promise.all(chunks.map(c => getDocs(query(collection(db, 'stats'), where(documentId(), 'in', c))).then(r => r.docs).catch(() => [])))).flat();
   const views = new Map(stDocs.map(d => [d.id, d.data().views || 0]));
   const sold = new Map();
-  for (const d of setS?.docs || []) { const eid = d.ref.parent.parent.id; sold.set(eid, (sold.get(eid) || 0) + (d.data().soldPhotos || 0)); }
+  for (const d of setS?.docs || []) { const { eventId: eid, soldPhotos } = d.data(); if (eid) sold.set(eid, (sold.get(eid) || 0) + (soldPhotos || 0)); }
   const names = new Map((usS?.docs || []).map(d => [d.id, d.data().displayName || 'Fotógrafo']));
   const posted = new Set((igS?.docs || []).filter(d => d.data().postedAt).map(d => d.data().eventId));
   const extraOf = ev => ({
