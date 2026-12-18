@@ -119,7 +119,7 @@ export async function viewWeb(view, { uid, profile, settings }) {
         <p class="muted small" style="margin:0">Se debita automáticamente con Mercado Pago. Lo cancelás cuando quieras desde acá y el plan sigue hasta el final del período pagado.</p>
         <label class="field">Email de tu cuenta de Mercado Pago<input type="email" id="sub-email" value="${esc(auth.currentUser?.email || '')}" required>
           <span class="hint">Tiene que ser el mismo email con el que entrás a Mercado Pago para pagar.</span></label>
-        ${plan !== 'free' ? '<p class="muted small" style="margin:0">Tu plan actual se cancela cuando se active el nuevo.</p>' : ''}
+        ${plan !== 'free' ? '<p class="muted small" style="margin:0">Tu plan actual se cancela cuando se active el nuevo, y lo que no usaste de lo que ya pagaste se descuenta del primer pago del nuevo. En Mercado Pago vas a ver el monto final.</p>' : ''}
         ${profile.status === 'pending' ? '<p class="muted small" style="margin:0">Mientras revisamos tu cuenta ya podés armar tu perfil, tu portfolio y tus precios.</p>' : ''}
       </div>
       <div class="dlg-foot"><button class="btn primary" id="sub-go">Suscribirme con Mercado Pago</button></div>`;

@@ -16,6 +16,18 @@ const PLANS = { lite: { label: 'Lite', priceKey: 'litePrice' },
   empresa: { label: 'Empresas', priceKey: 'empresaPrice', firstKey: 'empresaFirstPrice' } };
 const DAY = 86400_000;
 const GRACE = 3 * DAY; // margen por si el débito del mes se demora
+const toMs = d => (d?.getTime?.() ?? (d ? Date.parse(d) : 0)) || 0;
+
+// Cambio de plan: lo que no se usó del período ya pagado del plan actual (proporcional a los días que faltan).
+// Se descuenta del primer cobro del plan nuevo; después el débito vuelve al abono normal (needsAdjust).
+export function unusedCredit(prev, now = Date.now()) {
+  if (!prev || prev.status !== 'authorized') return 0;
+  const paid = toMs(prev.lastPaidAt), abono = (prev.amount || 0) + (prev.seatAmount || 0);
+  if (!paid || !(abono > 0)) return 0;
+  const span = monthsOf(prev.period) * 30.44 * DAY;
+  const left = Math.min(1, Math.max(0, (paid + span - now) / span));
+  return Math.round(abono * left);
+}
 
 // POST /plans/subscribe  (Bearer fotógrafo) {plan, payerEmail} -> { initPoint }
 export async function subscribe(req, env) {
@@ -38,14 +50,18 @@ export async function subscribe(req, env) {
   const domainExtra = PLANS[plan].firstKey ? Math.max(0, (spec.first || 0) - spec.price) : 0;
   // Empresas: los lugares extra que ya pagaba siguen en el débito.
   const seatAmount = plan === 'empresa' ? Math.max(0, user.teamPaidSeats || 0) * (spec.seatPrice || 0) * months : 0;
-  const first = amount + domainExtra + seatAmount;
+  const full = amount + domainExtra + seatAmount;
+  const prev = await adminGet(env, `subscriptions/${claims.sub}`);
+  // Al cambiar de plan se descuenta lo no usado del actual. El primer cobro nunca baja del 10% (mínimo de MP y bajas a un plan menor).
+  const credit = Math.min(unusedCredit(prev), Math.max(0, full - Math.ceil(full * 0.1)));
+  const first = full - credit;
 
   const fromStaging = req.headers.get('Origin') === 'https://prueba.quieromisfotos.com.ar';
   const back = `${fromStaging ? 'https://prueba.quieromisfotos.com.ar/panel.html' : panelUrl(env)}#/web?sub=1`;
   const pre = await mpFetch(env.MP_ACCESS_TOKEN, '/preapproval', {
     method: 'POST',
     body: JSON.stringify({
-      reason: `Quiero Mis Fotos — Plan ${PLANS[plan].label}${months > 1 ? ` (${PERIODS[period].label.toLowerCase()})` : ''}`,
+      reason: `Quiero Mis Fotos — Plan ${PLANS[plan].label}${months > 1 ? ` (${PERIODS[period].label.toLowerCase()})` : ''}${credit ? ` · primer pago con $${credit.toLocaleString('es-AR')} descontados de tu plan anterior` : ''}`,
       external_reference: `sub_${claims.sub}_${plan}`,
       payer_email: email,
       auto_recurring: { frequency: months, frequency_type: 'months', transaction_amount: first, currency_id: 'ARS' },
@@ -53,8 +69,7 @@ export async function subscribe(req, env) {
       status: 'pending',
     }),
   });
-  const prev = await adminGet(env, `subscriptions/${claims.sub}`);
-  const attempt = { plan, period, amount, seatAmount, firstAmount: first, needsAdjust: first !== amount + seatAmount, payerEmail: email, preapprovalId: pre.id, createdAt: new Date() };
+  const attempt = { plan, period, amount, seatAmount, firstAmount: first, credit, needsAdjust: first !== amount + seatAmount, payerEmail: email, preapprovalId: pre.id, createdAt: new Date() };
   if (prev?.preapprovalId && prev.status === 'authorized') {
     // Cambio de plan: la activa no se toca hasta que la nueva quede autorizada (si la abandona, sigue la de antes).
     if (prev.pending?.preapprovalId) await cancelPreapproval(env, prev.pending.preapprovalId);
@@ -63,7 +78,7 @@ export async function subscribe(req, env) {
     if (prev?.preapprovalId && prev.status === 'pending') await cancelPreapproval(env, prev.preapprovalId);
     await adminSet(env, `subscriptions/${claims.sub}`, { ...attempt, status: pre.status || 'pending' });
   }
-  return json({ initPoint: pre.init_point });
+  return json({ initPoint: pre.init_point, credit, firstAmount: first });
 }
 
 // Lee la suscripción en MP y actualiza el plan del usuario.
