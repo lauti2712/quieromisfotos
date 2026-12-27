@@ -9,7 +9,7 @@ export const LOGO_POS = [
   { id: 'tr', label: 'Arriba a la derecha' },
   { id: 'tl', label: 'Arriba a la izquierda' },
 ];
-export const LOGO_SIZES = [{ id: 's', label: 'Chico', k: 0.13 }, { id: 'm', label: 'Mediano', k: 0.19 }, { id: 'l', label: 'Grande', k: 0.27 }];
+export const LOGO_SIZES = [{ id: 'xs', label: 'Muy chico', k: 0.085 }, { id: 's', label: 'Chico', k: 0.13 }, { id: 'm', label: 'Mediano', k: 0.19 }, { id: 'l', label: 'Grande', k: 0.27 }];
 export const DEFAULT_DELIVER = { pos: 'br', size: 'm' };
 
 export const deliverLogoOf = set => (set?.deliverLogo?.key ? set.deliverLogo : null);
@@ -18,10 +18,12 @@ export const posLabel = id => (LOGO_POS.find(p => p.id === id) || LOGO_POS[0]).l
 // El superadmin decide en Plataforma si el plan Gratis también lo puede usar (por defecto, sí).
 export const deliverLogoAllowed = (plan, settings) => plan !== 'free' || settings?.deliverLogoFree !== false;
 
+const sizeOf = id => LOGO_SIZES.find(s => s.id === id) || LOGO_SIZES.find(s => s.id === DEFAULT_DELIVER.size);
+
 // Dónde va el logo en una foto de w×h. El tamaño es por superficie (un logo apaisado y uno cuadrado pesan parecido),
 // con tope para que nunca tape la foto.
 export function logoBox(w, h, lw, lh, { pos, size } = DEFAULT_DELIVER) {
-  const min = Math.min(w, h), k = (LOGO_SIZES.find(s => s.id === size) || LOGO_SIZES[1]).k;
+  const min = Math.min(w, h), { k } = sizeOf(size);
   const ar = lw / lh;
   let bw = k * min * Math.sqrt(ar), bh = bw / ar;
   const fit = Math.min(1, (w * 0.5) / bw, (h * 0.3) / bh);
@@ -35,6 +37,7 @@ export function logoBox(w, h, lw, lh, { pos, size } = DEFAULT_DELIVER) {
   };
 }
 
+// Devuelve el tamaño que usó: si un navegador tiene en caché una versión que no conoce el elegido, no se sube (uploader.js).
 export function drawDeliverLogo(ctx, w, h, logo, cfg) {
   const b = logoBox(w, h, logo.width, logo.height, cfg);
   ctx.save();
@@ -45,4 +48,5 @@ export function drawDeliverLogo(ctx, w, h, logo, cfg) {
   ctx.shadowBlur = Math.min(w, h) * 0.006;
   ctx.drawImage(logo, b.x, b.y, b.w, b.h);
   ctx.restore();
+  return sizeOf(cfg?.size).id;
 }

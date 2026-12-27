@@ -130,7 +130,7 @@ export function createUploader({ eventId, uid, team = '', wm, logo = null, optim
     const pid = it.pid || (it.pid = doc(collection(db, 'photos')).id);
     const r = await process(it.file, pid);
     // Versión vieja del procesador en la caché: nunca se sube sin el logo una foto que lo tiene que llevar.
-    if (deliver && !(r.delivered && r.original)) throw new Error('No se pudo poner el logo. Recargá la página y volvé a subirla.');
+    if (deliver && !(r.delivered === deliver.size && r.original)) throw new Error('No se pudo poner el logo. Recargá la página y volvé a subirla.');
     const s = await uploadSession(eventId, team);
     it.status = 'uploading'; emit();
 
