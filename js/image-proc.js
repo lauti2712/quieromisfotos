@@ -115,11 +115,11 @@ export async function processFile(file, wm, logo = null, { deliver = null, optim
   const bmp = await decodeFull(file);
   const width = bmp.width, height = bmp.height;
   try {
-    let original = null;
+    let original = null, delivered = null;
     if (deliver) {
       const full = fullCanvas(bmp);
       if (!full) throw new Error('Este dispositivo no puede ponerle el logo a una foto tan grande. Subila desde la compu.');
-      drawDeliverLogo(full.getContext('2d'), width, height, deliver.logo, deliver);
+      delivered = drawDeliverLogo(full.getContext('2d'), width, height, deliver.logo, deliver);
       original = await toBlob(full, DELIVER_QUALITY, file.type === 'image/png' ? 'image/png' : 'image/jpeg');
       freeCanvas(full);
       if (!original) throw new Error('No se pudo ponerle el logo a la foto. Probá de nuevo o subila desde la compu.');
@@ -135,7 +135,7 @@ export async function processFile(file, wm, logo = null, { deliver = null, optim
     const takenAt0 = await exifDate(file).catch(() => null);
     if (protect) {
       const { preview, thumb } = await makeProtected(work, work.width, work.height, wm, logo, seed, protect);
-      return { preview, thumb, original, delivered: !!deliver, scan: scanBlob, width, height, pv: PROTECT_VERSION, takenAt: takenAt0 || file.lastModified || Date.now(), takenAtExact: !!takenAt0 };
+      return { preview, thumb, original, delivered, scan: scanBlob, width, height, pv: PROTECT_VERSION, takenAt: takenAt0 || file.lastModified || Date.now(), takenAtExact: !!takenAt0 };
     }
     const base = scaled(work, work.width, work.height, side);
     const thumbC = scaled(work, work.width, work.height, THUMB_SIDE);
@@ -146,7 +146,7 @@ export async function processFile(file, wm, logo = null, { deliver = null, optim
     const [preview, thumb] = await Promise.all([toBlob(base, side <= 800 ? 0.74 : 0.86), toBlob(thumbC, side <= 800 ? 0.7 : 0.78)]);
     const takenAt = takenAt0;
     // takenAtExact: la hora sale de la cámara (EXIF); si no, es la del archivo (en el celular, suele ser cuando se eligió).
-    return { preview, thumb, original, delivered: !!deliver, scan: scanBlob, width, height, takenAt: takenAt || file.lastModified || Date.now(), takenAtExact: !!takenAt };
+    return { preview, thumb, original, delivered, scan: scanBlob, width, height, takenAt: takenAt || file.lastModified || Date.now(), takenAtExact: !!takenAt };
   } finally {
     bmp.close?.();
   }
