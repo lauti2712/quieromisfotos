@@ -60,7 +60,8 @@ export async function cleanOrphans(env, { sets, ids, docs, profileObjs, coverObj
       const web = !!rulesFor(user, {}).web;
       if (!web) dropClean.push(...pf.filter(p => p.cleanUrl || p.cleanKey).map(p => ({ path: `portfolio/${p.id}`, data: { cleanUrl: null, cleanKey: null } })));
       for (const p of pf) [p.urlKey, p.thumbKey, web && p.cleanKey, keyOf(p.url || ''), keyOf(p.thumbUrl || ''), web && keyOf(p.cleanUrl || '')].forEach(k => k && keep.add(k));
-      profileObjs[uid].forEach(o => { if (!keep.has(o.key)) add(o, o.key.includes('/pf/') ? 'Foto de portfolio borrada' : 'Imagen de perfil reemplazada'); });
+      // Los logos por álbum (dlogo-…, set.deliverLogo) no se tocan: el álbum puede estar vacío o a medio subir y pesan muy poco.
+      profileObjs[uid].forEach(o => { if (!keep.has(o.key) && !o.key.includes('/dlogo-')) add(o, o.key.includes('/pf/') ? 'Foto de portfolio borrada' : 'Imagen de perfil reemplazada'); });
     }
   }
 

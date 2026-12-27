@@ -111,7 +111,7 @@ export async function mailDownloads(env, orderId, order, { to = '', resend = fal
     subject: `✅ Compra confirmada: fotos de ${order.eventName || 'tu evento'}`,
     html: mailLayout({
       title: '¡Compra confirmada!',
-      intro: `${hola}tu pago se acreditó. Descargá ${n === 1 ? 'tu foto' : `tus ${n} fotos`} en alta calidad y sin marca de agua con el botón de abajo: funciona en cualquier celular o computadora, sin crear cuenta.`,
+      intro: `${hola}tu pago se acreditó. Descargá ${n === 1 ? 'tu foto' : `tus ${n} fotos`} en alta calidad ${order.deliverLogo ? '(con el logo del fotógrafo)' : 'y sin marca de agua'} con el botón de abajo: funciona en cualquier celular o computadora, sin crear cuenta.`,
       rows: [['Evento', order.eventName || ''], ['Fotógrafo', order.photographerName || ''], ['Fotos', String(n)], ['Total', `$${Number(order.total || 0).toLocaleString('es-AR')}`], ...(until ? [['Disponibles hasta', until]] : [])],
       cta: { label: '⬇️ Descargar mis fotos', url: await orderLinkUrl(env, orderId) },
       foot: `Guardá este mail para volver a tus fotos cuando quieras${until ? ` (hasta el ${until})` : ''}. Si el botón no anda, respondé este mail y te ayudamos.`,

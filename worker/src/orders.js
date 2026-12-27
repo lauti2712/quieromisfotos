@@ -70,7 +70,7 @@ export async function checkout(req, env) {
   const t = computeTotals({ ...splitPhotos(photos, set.price), price: set.price, packs: set.packs, feeMode: set.feeMode, feePercent: feePercentFor(ph, settings) + bibFeeFor(set, settings),
     mpPercent: method === 'transfer' ? 0 : mpPercentFor(ph, settings) });
   if (method === 'transfer') {
-    const r = await createTransferOrder(env, { claims, ev, ph, settings, photos, t, ids, photographerUid, eventId, orderId: newId(),
+    const r = await createTransferOrder(env, { claims, ev, set, ph, settings, photos, t, ids, photographerUid, eventId, orderId: newId(),
       guest, source, buyerEmail: claims.email || contactEmail, buyerPhone: contactWa || claims.phone_number || '', waOptIn });
     return json({ ...r, k: await orderKey(env, r.orderId) });
   }
@@ -92,6 +92,7 @@ export async function checkout(req, env) {
     items: photos.map(p => ({ photoId: p.id, thumbUrl: p.thumbUrl || '', fileName: p.fileName || '', uploadedBy: p.uploadedBy || photographerUid })),
     count: ids.length, lines: t.lines, subtotal: t.subtotal, serviceFee: t.serviceFee, platformFee: t.platformFee,
     total: t.total, feeMode: t.feeMode, status: 'pending', createdAt: new Date(), ...(guest ? { buyerGuest: true } : {}), ...(source ? { src: source } : {}),
+    ...(set.deliverLogo?.key ? { deliverLogo: true } : {}), // las fotos llevan el logo del fotógrafo (mail y página del pedido)
   };
   await adminSet(env, `orders/${orderId}`, order, { mustNotExist: true });
   const buyerEmail = claims.email || contactEmail;
@@ -300,7 +301,7 @@ export async function guestOrder(req, env, orderId) {
   if (!order) throw httpError(404, 'Pedido no encontrado');
   if (order.status === 'pending' && order.payMethod !== 'transfer') order = await syncMpPayment(env, orderId, order, paymentId).catch(() => order);
   const iso = d => d?.toISOString?.() || null;
-  const pick = ['status', 'payMethod', 'eventId', 'eventName', 'eventDate', 'photographerUid', 'photographerName', 'items', 'count', 'lines', 'subtotal', 'serviceFee', 'total', 'transferAmount', 'transferAlias', 'transferHolder', 'buyerGuest'];
+  const pick = ['status', 'payMethod', 'eventId', 'eventName', 'eventDate', 'photographerUid', 'photographerName', 'items', 'count', 'lines', 'subtotal', 'serviceFee', 'total', 'transferAmount', 'transferAlias', 'transferHolder', 'buyerGuest', 'deliverLogo'];
   const o = { id: orderId, ...Object.fromEntries(pick.filter(f => order[f] !== undefined).map(f => [f, order[f]])),
     createdAt: iso(order.createdAt), paidAt: iso(order.paidAt), downloadExpiresAt: iso(order.downloadExpiresAt), transferExpiresAt: iso(order.transferExpiresAt) };
   const priv = order.buyerGuest ? await adminGet(env, `orderPrivate/${orderId}`).catch(() => null) : null;

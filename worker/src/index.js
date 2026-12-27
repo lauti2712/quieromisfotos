@@ -3,7 +3,7 @@
 // Fase 2 — subida de fotos:
 //   POST   /upload-session            {eventId?}  Bearer <Firebase ID token>  -> { token, exp, publicBase }
 //   PUT    /upload/{kind}/{eid}/{pid}  X-Upload-Token                         kind: preview|thumb|original
-//   PUT    /asset/{kind}               X-Upload-Token                         kind: avatar|logo|cover|portfolio
+//   PUT    /asset/{kind}               X-Upload-Token                         kind: avatar|logo|dlogo|cover|portfolio
 //   DELETE /asset?key=u/{uid}/...      X-Upload-Token                         borra un asset propio
 //   POST   /photos/{eid}/{pid}         X-Upload-Token                         registra la foto subida (contador, vencimiento)
 //   POST   /photos/{eid}/delete        X-Upload-Token  {ids}                  borra fotos (las vendidas solo se ocultan)
@@ -93,7 +93,7 @@ import { directory } from './directory.js';
 import { salesBackfill } from './sales-backfill.js';
 import { subscribe, syncRequest, cancelSubscription, syncDueSubscriptions, changeSeats, platformAccount, adminSyncSubscription } from './subscriptions.js';
 
-const MAX = { preview: 6e6, thumb: 1e6, original: 80e6, avatar: 3e6, logo: 2e6, cover: 6e6, portfolio: 6e6, pcover: 6e6 };
+const MAX = { preview: 6e6, thumb: 1e6, original: 80e6, avatar: 3e6, logo: 2e6, dlogo: 6e6, cover: 6e6, portfolio: 6e6, pcover: 6e6 };
 const ID_RE = /^[A-Za-z0-9_-]{6,40}$/;
 const SESSION_TTL = 2 * 3600;
 const BACKUP_CRON = '0 7 * * 1'; // lunes 04:00 (Argentina)
@@ -450,7 +450,7 @@ async function deletePhoto(req, env, eid, pid) {
 
 // ------------------------------------------------------------------ avatar / logo / portada
 async function uploadAsset(req, env, kind) {
-  if (!['avatar', 'logo', 'cover', 'portfolio', 'pcover'].includes(kind)) throw httpError(400, 'Tipo inválido');
+  if (!['avatar', 'logo', 'dlogo', 'cover', 'portfolio', 'pcover'].includes(kind)) throw httpError(400, 'Tipo inválido');
   const s = await session(req, env);
   if (kind === 'cover' && !s.eid) throw httpError(400, 'La portada requiere un evento');
   checkSize(req, kind);

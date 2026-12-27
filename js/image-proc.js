@@ -3,6 +3,7 @@
 // Funciona en un Web Worker (OffscreenCanvas) o en el hilo principal.
 import { drawWatermark } from './watermark.js';
 import { makeProtected, PROTECT_VERSION } from './protect.js';
+import { drawDeliverLogo } from './deliver-logo.js';
 
 export const PREVIEW_SIDE = 800;
 const WORK_SIDE = 1600; // copia de trabajo sin marca (de acá salen la muestra, la miniatura y la lectura de dorsales/caras)
@@ -16,9 +17,9 @@ function canvas(w, h) {
   return c;
 }
 
-function toBlob(c, quality) {
-  if (c.convertToBlob) return c.convertToBlob({ type: 'image/jpeg', quality });
-  return new Promise(res => c.toBlob(res, 'image/jpeg', quality));
+function toBlob(c, quality, type = 'image/jpeg') {
+  if (c.convertToBlob) return c.convertToBlob({ type, quality });
+  return new Promise(res => c.toBlob(res, type, quality));
 }
 
 function scaled(src, sw, sh, maxSide) {
@@ -85,16 +86,47 @@ async function decodeFull(file) {
   throw Object.assign(new Error('miniatura'), { fallback: true }); // en el Worker: se reintenta en la página
 }
 
-export async function processFile(file, wm, logo = null, { optimize = false, scan = false, seed = null, side = PREVIEW_SIDE, protect = null } = {}) {
+// Foto a tamaño completo en un canvas. Algunos celulares no pueden con fotos muy grandes y dejan el canvas en blanco SIN
+// avisar: se compara una versión de 16x16 con la foto y, si no coincide, devuelve null (nunca se guarda una foto en blanco).
+function fullCanvas(bmp) {
+  const tiny = src => {
+    const c = canvas(16, 16), x = c.getContext('2d', { willReadFrequently: true });
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 16, 16);
+    x.drawImage(src, 0, 0, 16, 16);
+    return x.getImageData(0, 0, 16, 16).data;
+  };
+  try {
+    const full = canvas(bmp.width, bmp.height);
+    const ctx = full.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(bmp, 0, 0);
+    const a = tiny(bmp), b = tiny(full);
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff += Math.abs(a[i] - b[i]);
+    return diff / a.length < 12 ? full : null;
+  } catch { return null; }
+}
+const freeCanvas = c => { if (c.width) { c.width = 1; c.height = 1; } };
+
+// deliver: { logo, pos, size } graba el logo del fotógrafo en la foto que descarga el comprador (deliver-logo.js).
+//   Las muestras, los dorsales y las caras salen siempre de la foto sin ese logo.
+export const DELIVER_QUALITY = 0.94;
+export async function processFile(file, wm, logo = null, { deliver = null, optimize = false, scan = false, seed = null, side = PREVIEW_SIDE, protect = null } = {}) {
   const bmp = await decodeFull(file);
   const width = bmp.width, height = bmp.height;
   try {
     let original = null;
-    if (optimize && file.size > OPTIMIZE_MIN_BYTES && /jpe?g/i.test(file.type)) {
-      const full = canvas(width, height);
-      full.getContext('2d').drawImage(bmp, 0, 0);
-      const b = await toBlob(full, OPTIMIZE_QUALITY);
-      if (full.width) { full.width = 1; full.height = 1; } // liberar memoria
+    if (deliver) {
+      const full = fullCanvas(bmp);
+      if (!full) throw new Error('Este dispositivo no puede ponerle el logo a una foto tan grande. Subila desde la compu.');
+      drawDeliverLogo(full.getContext('2d'), width, height, deliver.logo, deliver);
+      original = await toBlob(full, DELIVER_QUALITY, file.type === 'image/png' ? 'image/png' : 'image/jpeg');
+      freeCanvas(full);
+      if (!original) throw new Error('No se pudo ponerle el logo a la foto. Probá de nuevo o subila desde la compu.');
+    } else if (optimize && file.size > OPTIMIZE_MIN_BYTES && /jpe?g/i.test(file.type)) {
+      const full = fullCanvas(bmp);
+      const b = full && await toBlob(full, OPTIMIZE_QUALITY);
+      if (full) freeCanvas(full); // liberar memoria
       if (b && b.size < file.size * 0.85) original = b;
     }
     // Copia de trabajo sin marca a 1600px: de ahí salen la muestra, la miniatura y la lectura (mejor que escalar desde el original).
@@ -103,7 +135,7 @@ export async function processFile(file, wm, logo = null, { optimize = false, sca
     const takenAt0 = await exifDate(file).catch(() => null);
     if (protect) {
       const { preview, thumb } = await makeProtected(work, work.width, work.height, wm, logo, seed, protect);
-      return { preview, thumb, original, scan: scanBlob, width, height, pv: PROTECT_VERSION, takenAt: takenAt0 || file.lastModified || Date.now(), takenAtExact: !!takenAt0 };
+      return { preview, thumb, original, delivered: !!deliver, scan: scanBlob, width, height, pv: PROTECT_VERSION, takenAt: takenAt0 || file.lastModified || Date.now(), takenAtExact: !!takenAt0 };
     }
     const base = scaled(work, work.width, work.height, side);
     const thumbC = scaled(work, work.width, work.height, THUMB_SIDE);
@@ -114,7 +146,7 @@ export async function processFile(file, wm, logo = null, { optimize = false, sca
     const [preview, thumb] = await Promise.all([toBlob(base, side <= 800 ? 0.74 : 0.86), toBlob(thumbC, side <= 800 ? 0.7 : 0.78)]);
     const takenAt = takenAt0;
     // takenAtExact: la hora sale de la cámara (EXIF); si no, es la del archivo (en el celular, suele ser cuando se eligió).
-    return { preview, thumb, original, scan: scanBlob, width, height, takenAt: takenAt || file.lastModified || Date.now(), takenAtExact: !!takenAt };
+    return { preview, thumb, original, delivered: !!deliver, scan: scanBlob, width, height, takenAt: takenAt || file.lastModified || Date.now(), takenAtExact: !!takenAt };
   } finally {
     bmp.close?.();
   }

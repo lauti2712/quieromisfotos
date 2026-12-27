@@ -21,8 +21,9 @@ export function clearInterrupted(eventId) { try { localStorage.removeItem(pendin
 
 // bibs: además manda una copia sin marca para leer los dorsales (onBibs avisa lo que encontró).
 // protect: configuración de las versiones protegidas (protectOf(settings)); sin ella se suben las muestras nítidas viejas.
+// deliver: { logo, pos, size } graba el logo del fotógrafo en el original que descarga el comprador (deliver-logo.js).
 // side: lado de la versión para ver (entregas privadas: 1600 px, sin marca ni desenfoque).
-export function createUploader({ eventId, uid, team = '', wm, logo = null, optimize = false, bibs = false, faces = false, protect = null, side = undefined, onChange, onPhoto, onBibs }) {
+export function createUploader({ eventId, uid, team = '', wm, logo = null, optimize = false, bibs = false, faces = false, protect = null, side = undefined, deliver = null, onChange, onPhoto, onBibs }) {
   // Se pueden reemplazar (setHandlers) si el fotógrafo sale y vuelve al evento mientras sube.
   const lowEnd = (navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency || 4) <= 4;
   const concurrency = lowEnd ? 2 : 3;
@@ -59,17 +60,17 @@ export function createUploader({ eventId, uid, team = '', wm, logo = null, optim
     const w = pool().find(x => !x.busy);
     // La copia sin marca (1280 px) sirve para leer dorsales y para las caras de la búsqueda por selfie.
     const scan = bibs || faces;
-    if (!w) return processFile(file, wm, logo, { optimize, scan, seed, protect, side });
+    if (!w) return processFile(file, wm, logo, { optimize, scan, seed, protect, side, deliver });
     w.busy = true;
     const id = ++seq;
     w.current = id;
     return new Promise((resolve, reject) => {
       waiting.set(id, data => {
         if (data.ok) resolve(data);
-        else if (data.fallback) processFile(file, wm, logo, { optimize, scan, seed, protect, side }).then(resolve, reject);
+        else if (data.fallback) processFile(file, wm, logo, { optimize, scan, seed, protect, side, deliver }).then(resolve, reject);
         else reject(new Error(data.error));
       });
-      w.postMessage({ id, file, wm, logo, optimize, scan, seed, protect, side });
+      w.postMessage({ id, file, wm, logo, optimize, scan, seed, protect, side, deliver });
     });
   }
 
@@ -128,6 +129,8 @@ export function createUploader({ eventId, uid, team = '', wm, logo = null, optim
     // El id de la foto sale antes de procesarla: es la semilla de la marca de agua y su código corto.
     const pid = it.pid || (it.pid = doc(collection(db, 'photos')).id);
     const r = await process(it.file, pid);
+    // Versión vieja del procesador en la caché: nunca se sube sin el logo una foto que lo tiene que llevar.
+    if (deliver && !(r.delivered && r.original)) throw new Error('No se pudo poner el logo. Recargá la página y volvé a subirla.');
     const s = await uploadSession(eventId, team);
     it.status = 'uploading'; emit();
 

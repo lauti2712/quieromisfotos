@@ -8,6 +8,7 @@ import { uploadSession, postWithToken, loadLogoBitmap, putBlob } from './api.js'
 import { processFile } from './image-proc.js';
 import { DEFAULT_WATERMARK, wantsLogo } from './watermark.js';
 import { protectOf } from './protect.js';
+import { deliverLogoOf, posLabel } from './deliver-logo.js';
 import { albumBytesLimit } from './data.js';
 import { fmtGB, LEGACY_PHOTO_BYTES } from './plans-core.js';
 
@@ -30,6 +31,7 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
   const subs = (set.subalbums || []).slice().sort((a, b) => a.order - b.order);
   const subName = id => subs.find(s => s.id === id)?.name || 'Sin sub-álbum';
   const dlv = !!ev.delivery; // entrega privada: sin marca de agua, sin precios ni dorsales, fotos siempre ocultas al público
+  const dl = dlv ? null : deliverLogoOf(set); // el original que descarga el comprador lleva el logo del fotógrafo
   const subOptions = (sel = '') => `<option value="">Sin sub-álbum</option>${subs.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}`;
 
   box.innerHTML = `
@@ -49,7 +51,7 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
         <span>🔒 <strong>Entrega privada.</strong> Las fotos no aparecen en el sitio ni en Google: las ve solo quien tenga el link y la clave. Se ven sin marca de agua y se descargan en su calidad original.</span>
         <span>💾 <strong>No borres los originales de tu computadora o disco.</strong> La entrega se borra sola cuando vence.</span>
       </div>` : `<div class="notice small stack" style="margin:0;gap:4px">
-        <span>🛡️ <strong>Tus fotos no corren riesgo.</strong> Los compradores solo ven una <strong>vista previa</strong>: más chica, de menor calidad y con marca de agua. El original queda guardado en privado y solo lo descarga quien la compra, <strong>tal cual lo subiste</strong>.</span>
+        <span>🛡️ <strong>Tus fotos no corren riesgo.</strong> Los compradores solo ven una <strong>vista previa</strong>: más chica, de menor calidad y con marca de agua. El original queda guardado en privado y solo lo descarga quien la compra, <strong>${dl ? `con el logo que elegiste (${esc(posLabel(dl.pos))})` : 'tal cual lo subiste'}</strong>.</span>
         <span>💾 <strong>No borres los originales de tu computadora o disco.</strong> Los guardamos para vender y entregar las fotos mientras el álbum está a la venta, pero no garantizamos que queden guardados para siempre (se borran cuando el álbum se cierra o vence).</span>
       </div>`}
       <div id="up-cut"></div>
@@ -264,6 +266,16 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
     catch { toast('No se pudo cargar tu logo; en el centro va la marca del sitio.', 'error'); }
   }
 
+  // Logo en la foto que se entrega: si no carga, no se sube nada (quedarían fotos sin el logo en un álbum que lo promete).
+  let deliver = null, deliverErr = '';
+  const loadDeliver = async () => {
+    if (!dl || deliver) return;
+    try { deliver = { logo: await loadLogoBitmap(dl.key), pos: dl.pos, size: dl.size }; deliverErr = ''; }
+    catch { deliverErr = 'No se pudo cargar el logo que va en las fotos de este álbum. Revisá la conexión y recargá la página.'; }
+  };
+  await loadDeliver();
+  if (deliverErr) toast(deliverErr, 'error');
+
   if (activeUploader && !activeUploader.busy()) activeUploader.destroy();
   // Si volvió al evento mientras se sigue subiendo, se reutiliza la misma cola (no se arma otra).
   const handlers = {
@@ -294,7 +306,7 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
   let up;
   if (activeUploader?.busy() && activeUploader.eventId === ev.id && (activeUploader.team || '') === team) { up = activeUploader; up.setHandlers(handlers); }
   else if (dlv) up = activeUploader = createUploader({ eventId: ev.id, uid, team, wm: null, logo: null, optimize: settings.optimizeOriginals !== false, bibs: false, faces: settings.selfieEnabled !== false && set.selfie !== false, protect: null, side: 1600, ...handlers });
-  else up = activeUploader = createUploader({ eventId: ev.id, uid, team, wm: bibs && settings.bibsEnabled !== false ? { ...wm, mesh: false } : wm, logo, optimize: settings.optimizeOriginals !== false, bibs: bibs && settings.bibsEnabled !== false, faces: settings.selfieEnabled !== false && set.selfie !== false, protect: protectOf(settings, set.protectLevel), ...handlers });
+  else up = activeUploader = createUploader({ eventId: ev.id, uid, team, wm: bibs && settings.bibsEnabled !== false ? { ...wm, mesh: false } : wm, logo, optimize: settings.optimizeOriginals !== false, bibs: bibs && settings.bibsEnabled !== false, faces: settings.selfieEnabled !== false && set.selfie !== false, protect: protectOf(settings, set.protectLevel), deliver, ...handlers });
   if (!dlv) drawRepair().catch(e => console.warn('reparar', e));
   // Fotos que se subieron dañadas: el navegador guardó la miniatura de la cámara (160x120) en vez de la foto.
   // Se vuelven a elegir los archivos (se reconocen por nombre y peso) y se suben encima, en las mismas claves.
@@ -313,6 +325,7 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
     $('#fix-files', fixBox).onchange = async e => {
       const files = [...e.target.files];
       e.target.value = '';
+      if (deliverErr) { toast(deliverErr, 'error'); return; }
       const byKey = new Map(files.map(f => [`${f.name.slice(0, 120)}|${f.size}`, f]));
       const todo = broken.map(p => [p, byKey.get(`${p.fileName}|${p.fileBytes}`)]).filter(([, f]) => f);
       const st = $('#fix-st', fixBox);
@@ -323,7 +336,7 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
       for (const [p, f] of todo) {
         st.textContent = `Reparando ${ok + fail + 1} de ${todo.length}…`;
         try {
-          const r = await processFile(f, wmUse, logo, { optimize: settings.optimizeOriginals !== false, seed: p.id, protect: prot });
+          const r = await processFile(f, wmUse, logo, { deliver, optimize: settings.optimizeOriginals !== false, seed: p.id, protect: prot });
           if (Math.max(r.width, r.height) < 400) throw new Error('El navegador volvió a leer solo la miniatura. Probá desde la compu.');
           const ses = await uploadSession(ev.id, team);
           const vq = r.pv ? `?v=${r.pv}` : '';
@@ -388,6 +401,15 @@ export async function mountPhotos(box, { ev, set, uid, profile, settings, bibs =
     if (all.length > files.length) toast(`${all.length - files.length} archivo${all.length - files.length === 1 ? '' : 's'} no ${all.length - files.length === 1 ? 'es foto' : 'son fotos'} JPG, PNG o WEBP: no se ${all.length - files.length === 1 ? 'sube' : 'suben'}.`);
     if (!files.length) return;
     $('#up-cut').innerHTML = '';
+    if (deliverErr) { toast(deliverErr, 'error'); return; }
+    const unsaved = document.querySelector('#dl-foot:not([hidden])');
+    if (unsaved) { toast('Primero tocá Guardar en la opción del logo (arriba): después de subir no se puede cambiar.', 'error'); unsaved.scrollIntoView({ block: 'center' }); return; }
+    // El logo se pudo elegir en otra pestaña (o lo eligió la empresa) después de abrir esta pantalla.
+    if (!dlv && !up.busy()) {
+      const now = await getDoc(doc(db, 'events', ev.id, 'sets', uid)).catch(() => null);
+      const sig = x => (x ? [x.key, x.pos, x.size].join() : '');
+      if (now?.exists() && sig(deliverLogoOf(now.data())) !== sig(dl)) { toast('Cambió la opción del logo de este álbum. Recargá la página antes de subir.', 'error'); return; }
+    }
     try {
       if (!uploadedKeys) {
         const snap = await getDocs(query(collection(db, 'photos'), where('eventId', '==', ev.id), where('photographerUid', '==', uid), ...(team ? [where('uploadedBy', '==', me)] : [])));

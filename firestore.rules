@@ -168,7 +168,9 @@ service cloud.firestore {
           && request.resource.data.get('bytesOriginal', 0) == 0
           && !request.resource.data.keys().hasAny(['bytesPublic', 'hourCounts', 'expiresAt', 'extendedUntil', 'originalsDeleted', 'extraPhotos', 'extraBytes', 'soldPhotos', 'soldOrders', 'bibScans', 'bibPhotos', 'facesPhotos', 'facesAt', 'lastUploadAt']);
         allow update: if isSuper() || (isApproved() && uid() == pid
-          && !changed().hasAny(['photoCount', 'bytesOriginal', 'bytesPublic', 'hourCounts', 'expiresAt', 'extendedUntil', 'originalsDeleted', 'soldPhotos', 'soldOrders', 'storageAt', 'originalsDeletedAt', 'extraPhotos', 'extraBytes', 'bibScans', 'bibPhotos', 'facesPhotos', 'facesAt', 'lastUploadAt']));
+          && !changed().hasAny(['photoCount', 'bytesOriginal', 'bytesPublic', 'hourCounts', 'expiresAt', 'extendedUntil', 'originalsDeleted', 'soldPhotos', 'soldOrders', 'storageAt', 'originalsDeletedAt', 'extraPhotos', 'extraBytes', 'bibScans', 'bibPhotos', 'facesPhotos', 'facesAt', 'lastUploadAt'])
+          // El logo que llevan las fotos vendidas se elige con el álbum vacío (así todas salen igual y el aviso al comprador es cierto).
+          && (!changed().hasAny(['deliverLogo']) || resource.data.get('photoCount', 0) == 0));
         allow delete: if isSuper() || (signedIn() && uid() == pid && resource.data.get('photoCount', 0) == 0);
       }
     }

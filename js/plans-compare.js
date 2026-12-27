@@ -3,6 +3,7 @@
 // y tools/build-seo.py (la /soy-fotografo/ estática, vía node). Precios y condiciones: los de Plataforma.
 import { planSpec, BIB_FEE_PERCENT, photosInGB } from './plans-core.js';
 import { esc } from './text-core.js';
+import { deliverLogoAllowed } from './deliver-logo.js';
 
 export const PLAN_IDS = ['free', 'web', 'webdomain'];
 export const PLAN_LABELS = { free: 'Gratis', lite: 'Lite', web: 'Pro', webdomain: 'Premium', empresa: 'Empresas' };
@@ -27,6 +28,7 @@ export function planRows(st) {
     ['Días de venta por álbum', v((id, p) => `${p.days} días`)],
     ['Elegís quién paga la tasa de servicio', v(() => true)],
     ['Marca de agua y protección de tus fotos', v(() => true)],
+    ['Entregar las fotos vendidas con tu logo (opcional)', v(id => deliverLogoAllowed(id, st))],
     ['Publicación programada', v(() => true)],
     ['Lectura de dorsales con IA', v(() => (bib ? `+${pct(bib)} <span class="muted small">solo si la usás</span>` : true))],
     ['Cobro por transferencia (sin comisión de MP)', v(id => (st?.transfer?.plans || []).includes(id))],

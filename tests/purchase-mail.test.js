@@ -59,3 +59,12 @@ test('"mandármelo a mí" (superadmin): va a otro mail y no toca el registro del
   assert.deepEqual(mails[0].to, ['yo@mail.com']);
   assert.equal(patches.filter(p => p.url.includes('/orderPrivate/')).length, 0);
 });
+
+test('fotos con el logo del fotógrafo: el mail lo dice y no promete «sin marca de agua»', async () => {
+  priv = { buyerEmail: 'ana@mail.com' };
+  await mailDownloads(env, 'PEDIDO12345', { ...order, deliverLogo: true });
+  assert.match(mails[0].html, /con el logo del fotógrafo/);
+  assert.doesNotMatch(mails[0].html, /sin marca de agua/);
+  await mailDownloads(env, 'PEDIDO12345', order);
+  assert.match(mails[1].html, /sin marca de agua/);
+});

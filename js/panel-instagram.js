@@ -92,9 +92,10 @@ const fmtTsShort = t => { const ms = t?.toMillis?.() || (t ? Date.parse(t) : 0);
 
 // Qué búsquedas tiene el álbum: el texto solo nombra el dorsal o la selfie si de verdad están.
 function searchModes(set, settings) {
+  const dl = !!set?.deliverLogo?.key; // se entrega con el logo del fotógrafo: no se promete «sin marca»
   const bibs = settings?.bibsEnabled !== false && (set?.bibPhotos || 0) > 0;
   const selfie = settings?.selfieEnabled !== false && set?.selfie !== false && (set?.facesPhotos || 0) > 0;
-  return { bibs, selfie, how: bibs && selfie ? 'con tu dorsal o una selfie' : bibs ? 'con tu dorsal' : selfie ? 'con una selfie' : '' };
+  return { bibs, selfie, dl, how: bibs && selfie ? 'con tu dorsal o una selfie' : bibs ? 'con tu dorsal' : selfie ? 'con una selfie' : '' };
 }
 
 // Siguiente paleta: la que sigue a la del último post generado (así dos seguidos nunca salen iguales).
@@ -228,7 +229,7 @@ export async function render({ ev, uid, u, photos, pal, modes, posts, row, sharp
   const storyFile = new File([await toBlob(story, 'image/jpeg', JPEG_Q)], `${base}-historia.jpg`, { type: 'image/jpeg' });
   const link = eventUrl(ev.id, uid);
   const mentions = [ig, ...tags].filter(Boolean).map(h => `@${h}`).join(' ');
-  const caption = `📸 Ya están las fotos de ${ev.name} (${date}).\nFotos de ${ig ? `@${ig}` : name}${city ? ` · 📍 ${city}` : ''}.${tags.length ? `\n${tags.map(t => `@${t}`).join(' ')}` : ''}\n\nBuscá la tuya${modes.how ? ` ${modes.how}` : ''} y descargá el original, sin marca de agua 👉 link en la bio\n\n#quieromisfotos #fotografiadeportiva #fotosdeportivas`;
+  const caption = `📸 Ya están las fotos de ${ev.name} (${date}).\nFotos de ${ig ? `@${ig}` : name}${city ? ` · 📍 ${city}` : ''}.${tags.length ? `\n${tags.map(t => `@${t}`).join(' ')}` : ''}\n\nBuscá la tuya${modes.how ? ` ${modes.how}` : ''} y descargá el original${modes.dl ? ' en alta calidad' : ', sin marca de agua'} 👉 link en la bio\n\n#quieromisfotos #fotografiadeportiva #fotosdeportivas`;
   const canShare = f => !!navigator.canShare?.({ files: f });
   const key = postId(ev.id, uid);
   box.innerHTML = `<div class="stack">
@@ -416,8 +417,8 @@ function lines(ctx, text, x, y, size, weight, color, maxW, maxLines = 3, lh = 1.
 }
 const credit = i => `${i.ig ? `@${i.ig}` : i.name}${i.city ? ` · 📍 ${i.city}` : ''}`;
 const searchLine = i => (i.modes.how
-  ? `${i.modes.how[0].toUpperCase()}${i.modes.how.slice(1)}. El original sin marca de agua, totalmente enfocado y en alta calidad.`
-  : 'Descargá el original sin marca de agua, totalmente enfocado y en alta calidad.');
+  ? `${i.modes.how[0].toUpperCase()}${i.modes.how.slice(1)}. El original ${i.modes.dl ? '' : 'sin marca de agua, '}totalmente enfocado y en alta calidad.`
+  : `Descargá el original ${i.modes.dl ? '' : 'sin marca de agua, '}totalmente enfocado y en alta calidad.`);
 
 function coverPost(i, imgs) {
   const { pal } = i;

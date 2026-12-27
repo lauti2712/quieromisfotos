@@ -3,6 +3,7 @@ import { db, doc, getDoc } from './fb.js';
 import { $, $$, esc, fmtMoney, fmtDate, toast, errMsg, waNumber } from './util.js';
 import { cart } from './cart.js';
 import { computeTotals, bestPrice, splitPhotos } from './pricing.js';
+import { deliverLogoOf, posLabel } from './deliver-logo.js';
 import { loadSettings, setForSale, feePercentFor, planOf, setUntil, GRACE_DAYS } from './data.js';
 import { mpPercentFor, bibFeeFor, transferPlanOk } from './plans-core.js';
 import { currentUser, buyerSession } from './account.js';
@@ -138,6 +139,7 @@ function groupHtml(g, settings) {
   const t = calc(mpPercentFor(g.ph, settings));
   const tT = calc(0); // por transferencia (sin comisión de Mercado Pago)
   const tip = nextPackTip(split.count, g.set);
+  const dl = deliverLogoOf(g.set);
   return `
     <section class="card stack">
       ${head}
@@ -150,7 +152,8 @@ function groupHtml(g, settings) {
       </div>
       ${tip ? `<div class="notice small">💡 ${tip}</div>` : ''}
       <div class="cart-assure small">
-        <span>⚡ Fotos en <strong>alta calidad, sin marca de agua</strong>${availableUntil(g.set) ? `, para descargar hasta el ${esc(fmtDate(availableUntil(g.set)))}` : ''}.</span>
+        <span>⚡ Fotos en <strong>alta calidad${dl ? '' : ', sin marca de agua'}</strong>${availableUntil(g.set) ? `, para descargar hasta el ${esc(fmtDate(availableUntil(g.set)))}` : ''}.</span>
+        ${dl ? `<span class="row" style="gap:10px;flex-wrap:nowrap"><img src="${esc(dl.url)}" alt="Logo que llevan las fotos" style="height:36px;max-width:110px;object-fit:contain;background:#3a3f4b;border-radius:8px;padding:4px"><span>🏷️ <strong>Las fotos se entregan con este logo</strong>, ${posLabel(dl.pos)}. No llevan las marcas de agua de la muestra.</span></span>` : ''}
       </div>
       ${g.ev.demo ? '<div class="notice warn small">👀 Son fotos de un evento de ejemplo: no se pueden comprar.</div>' : ''}
       ${g.ev.demo

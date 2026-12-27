@@ -144,7 +144,7 @@ async function handleMessage(env, m) {
   }
   const items = order.items || [];
   if (items.length > MAX_DOCS) {
-    return sendText(env, from, `✅ ¡Listo! Tus ${items.length} fotos de ${order.eventName || 'tu evento'} en alta calidad, sin marca de agua:\n${link}\n\nDesde ahí las descargás todas.`);
+    return sendText(env, from, `✅ ¡Listo! Tus ${items.length} fotos de ${order.eventName || 'tu evento'} en alta calidad, ${order.deliverLogo ? 'con el logo del fotógrafo' : 'sin marca de agua'}:\n${link}\n\nDesde ahí las descargás todas.`);
   }
   await sendText(env, from, `✅ ¡Acá van tus ${items.length === 1 ? 'foto' : `${items.length} fotos`} de ${order.eventName || 'tu evento'}! Van como archivo, en calidad original 📸`);
   const api = apiUrl(env, { url: env.API_URL || 'https://api.quieromisfotos.com.ar' });
