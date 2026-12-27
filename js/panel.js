@@ -24,6 +24,7 @@ import { drawWatermark, drawSampleScene, DEFAULT_WATERMARK, wantsLogo, strengthO
 import { uploadAsset, apiPost, apiGet, uploadSession, postWithToken, API_BASE } from './api.js';
 import { resizeToJpeg } from './image-proc.js';
 import { mountPhotos, uploadsInProgress } from './panel-photos.js';
+import { mountDeliverLogo } from './panel-deliver-logo.js';
 import { loadMyTeams, viewTeam, viewTeams, viewTeamEvent, viewJoin, teamSalesHtml } from './panel-team.js';
 import { initRefresh } from './refresh.js';
 import { pushAvailable, pushOn, pushBlocked, enablePush, disablePush, isIos, isStandalone, listenForeground } from './push.js';
@@ -1298,7 +1299,7 @@ function viewConfig() {
       </div>
       <div class="card stack">
         <h2>Marca de agua</h2>
-        <p class="muted small" style="margin:0">Todas las muestras llevan <strong>www.quieromisfotos.com.ar</strong> en mosaico, 3 a 5 sellos chicos alrededor del centro (sin tapar lo principal), trazos finos y un código de la foto: así cuesta mucho más borrarla (también con IA) y, si aparece copiada, se sabe de qué álbum salió. Los sellos llevan el logo de Quiero Mis Fotos y tu nombre; si querés, usá tu logo en vez del nombre. El original que descarga el comprador va sin marca.</p>
+        <p class="muted small" style="margin:0">Todas las muestras llevan <strong>www.quieromisfotos.com.ar</strong> en mosaico, 3 a 5 sellos chicos alrededor del centro (sin tapar lo principal), trazos finos y un código de la foto: así cuesta mucho más borrarla (también con IA) y, si aparece copiada, se sabe de qué álbum salió. Los sellos llevan el logo de Quiero Mis Fotos y tu nombre; si querés, usá tu logo en vez del nombre. El original que descarga el comprador va sin marca, salvo que en un álbum elijas <strong>🏷️ Entregar las fotos con mi logo</strong> (antes de subir las fotos).</p>
         <div class="grid2">
           <div class="stack">
             <label class="check"><input type="checkbox" id="wm-uselogo" ${wantsLogo(wm) ? 'checked' : ''}> Usar mi logo en los sellos (en vez de mi nombre)</label>
@@ -2247,6 +2248,7 @@ async function viewEvent(id) {
       <div id="ev-state"></div>
       <div id="ev-steps"></div>
     </div>
+    <div id="set-logo"></div>
     <div id="set-photos"></div>
     <div id="ev-share-card"></div>
     <div id="ev-sets"></div>
@@ -2774,7 +2776,7 @@ function renderSetEditor(ev, set, reload) {
         <select id="st-protect">${PROTECT_LEVELS.map(l => `<option value="${l.id}" ${levelOf(set).id === l.id ? 'selected' : ''}>${esc(l.label)}</option>`).join('')}</select>
         <span class="hint" id="st-protect-hint">${esc(levelOf(set).hint)}</span></label>
       <div id="st-protect-ex"></div>
-      <p class="muted small" style="margin:0">Cuánto se desenfocan la miniatura y la vista ampliada (con marca de agua) que ve el público. <strong>Elegila antes de subir:</strong> se aplica a cada foto al subirla${(set.photoCount || 0) > 0 ? '; las que ya subiste quedan como están' : ''}. Lo que descarga el comprador es siempre el original: sin marca y totalmente enfocado.</p>
+      <p class="muted small" style="margin:0">Cuánto se desenfocan la miniatura y la vista ampliada (con marca de agua) que ve el público. <strong>Elegila antes de subir:</strong> se aplica a cada foto al subirla${(set.photoCount || 0) > 0 ? '; las que ya subiste quedan como están' : ''}. Lo que descarga el comprador es siempre el original: totalmente enfocado y ${set.deliverLogo?.key ? 'solo con el logo que elegiste' : 'sin marca'}.</p>
       <label class="check"><input type="checkbox" id="st-hours" ${set.showHours !== false ? 'checked' : ''}> Mostrar el filtro por horario</label>
       <p class="muted small" style="margin:0">Botones por hora (ej: “15:00 a 16:00”) según la hora en que sacaste cada foto, para que cada uno encuentre la suya más rápido. Desactivalo si la hora de tu cámara no está bien configurada.</p>
       ${S.settings.bibsEnabled === false ? '' : `<label class="check"><input type="checkbox" id="st-bibs" ${bibsOn(set, ev, S.tax) ? 'checked' : ''}> <span>🔢 Leer los dorsales automáticamente al subir <span class="muted small">(+${bibFeeFor({ bibScans: 1 }, S.settings)}% de comisión en este álbum, por el uso de IA)</span></span></label>
@@ -2792,8 +2794,13 @@ function renderSetEditor(ev, set, reload) {
   $('#st-selfie')?.addEventListener('change', e => { $('#st-facetap-l').hidden = $('#st-facetap-h').hidden = !e.target.checked; });
   $('#st-protect').onchange = e => { $('#st-protect-hint').textContent = levelOf({ protectLevel: e.target.value }).hint; };
   mountLevelExamples($('#st-protect-ex'), { settings: S.settings, profile: S.profile, select: $('#st-protect') });
-  mountPhotos($('#set-photos'), { ev, set, uid: S.user.uid, profile: S.profile, settings: S.settings, bibs: bibsOn(set, ev, S.tax), others: () => otherSets(ev.id) })
-    .catch(e => { $('#set-photos').innerHTML = `<div class="notice danger">${esc(errMsg(e))}</div>`; });
+  // Al cambiar la opción del logo se rearma solo la zona de subida (no se pierden los precios a medio cargar).
+  const mountUpload = () => {
+    if ($('#set-logo')) mountDeliverLogo($('#set-logo'), { ev, set, uid: S.user.uid, profile: S.profile, settings: S.settings, busy: uploadsInProgress, onSaved: mountUpload });
+    mountPhotos($('#set-photos'), { ev, set, uid: S.user.uid, profile: S.profile, settings: S.settings, bibs: bibsOn(set, ev, S.tax), others: () => otherSets(ev.id) })
+      .catch(e => { $('#set-photos').innerHTML = `<div class="notice danger">${esc(errMsg(e))}</div>`; });
+  };
+  mountUpload();
 
   const stFee = () => $('input[name=st-fee]:checked')?.value || 'absorb';
   // Comisión extra por dorsales: si están activados (o ya se leyeron en este álbum).
@@ -4402,6 +4409,7 @@ async function viewAdminPlans() {
         </div>
         <label class="check"><input type="checkbox" id="a-dlv" ${st.deliveriesEnabled ? 'checked' : ''}> <span>📦 Entregas privadas visibles para los fotógrafos <span class="muted small">(apagado: solo las ves vos y el sitio de prueba)</span></span></label>
         <label class="check"><input type="checkbox" id="a-prv" ${st.privateAlbumsEnabled ? 'checked' : ''}> <span>🔒 Álbumes privados con venta (link + clave) para todos los fotógrafos</span></label>
+        <label class="check"><input type="checkbox" id="a-dlogo" ${st.deliverLogoFree !== false ? 'checked' : ''}> <span>🏷️ Entregar las fotos con el logo del fotógrafo: también en el plan Gratis <span class="muted small">(apagado: solo Pro y Premium. Los álbumes que ya lo tienen siguen igual)</span></span></label>
         <label class="field" style="max-width:320px">Prueba gratis de Pro para fotógrafos nuevos (días)<input type="number" id="a-trial" min="0" max="90" step="1" value="${st.trialDays ?? 30}">
           <span class="hint">Se da al aprobar al fotógrafo, una sola vez. 0 = sin prueba. Rige con los planes nuevos.</span></label>
         <div class="row"><button type="button" class="btn sm" id="a-mpacc">💳 Ver la cuenta que cobra los planes</button><span class="small" id="a-mpacc-out"></span></div>
@@ -4443,7 +4451,7 @@ async function viewAdminPlans() {
     const b = e.submitter; if (b) b.disabled = true;
     try {
       await setDoc(doc(db, 'settings', 'platform'), {
-        ...readPlanCfg(), trialDays: Math.round(Number($('#a-trial').value) || 0), deliveriesEnabled: $('#a-dlv').checked, privateAlbumsEnabled: $('#a-prv').checked,
+        ...readPlanCfg(), trialDays: Math.round(Number($('#a-trial').value) || 0), deliveriesEnabled: $('#a-dlv').checked, privateAlbumsEnabled: $('#a-prv').checked, deliverLogoFree: $('#a-dlogo').checked,
         promoFee: Number($('#a-promo-fee').value) || 0, promoUntil: $('#a-promo-until').value || '',
         updatedAt: serverTimestamp(),
       }, { merge: true });

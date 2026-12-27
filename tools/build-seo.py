@@ -179,7 +179,7 @@ for ev in events:
         <div class="meta"><h1>Fotos de {e(name)}</h1><div>{e(fmt_date(ev.get("date")))}{f" · 📍 {e(ev['location'])}" if ev.get('location') else ''}</div></div></div></div>
       {f'<div class="pills" style="margin-bottom:16px">{pills(tags, "pill accent")}</div>' if tags else ''}
       <div class="card stack">
-        <p style="margin:0">¿Estuviste en <strong>{e(name)}</strong>? Buscate en las fotos y descargalas en alta calidad, sin marca de agua.</p>
+        <p style="margin:0">¿Estuviste en <strong>{e(name)}</strong>? Buscate en las fotos y descargalas en alta calidad.</p>
         <a class="btn primary" style="justify-self:start" href="{app}">📸 Ver todas las fotos y comprar</a>
       </div>
       {people_html(phs) if phs else ''}
@@ -258,7 +258,7 @@ write('fotografos', page('Fotógrafos deportivos y de eventos · Quiero Mis Foto
                          '</div>'))
 
 # ---------------------------------------------------------------- fotos por deporte: /fotos/ y /fotos/{deporte}/
-SPORT_INTRO = 'Encontrá tus fotos de {s}: partidos, torneos y eventos de {s} con fotos a la venta. Buscate por horario, dorsal o con una selfie, y descargalas en alta calidad, sin marca de agua.'
+SPORT_INTRO = 'Encontrá tus fotos de {s}: partidos, torneos y eventos de {s} con fotos a la venta. Buscate por horario, dorsal o con una selfie, y descargalas en alta calidad.'
 sport_pages = []
 for sid, sp in sports.items():
     evs = [ev for ev in events if sid in (ev.get('tagIds') or [])]

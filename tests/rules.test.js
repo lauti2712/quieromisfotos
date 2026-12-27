@@ -529,3 +529,15 @@ test('textos con tope de largo, sin romper documentos viejos', async () => {
   await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'users/ana'), { bio: 'y'.repeat(9000) }));
   await assertSucceeds(updateDoc(doc(user('ana'), 'users/ana'), { zone: 'Santa Fe' })); // bio vieja larga: igual se puede editar otra cosa
 });
+
+test('logo en las fotos vendidas: se elige con el álbum vacío; con fotos ya no se cambia', async () => {
+  const ref = doc(user('ana'), 'events/pub/sets/ana');
+  const deliverLogo = { key: 'u/ana/dlogo-1.png', url: 'https://x/u/ana/dlogo-1.png', pos: 'br', size: 'm' };
+  await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'events/pub/sets/ana'), { photoCount: 0 }));
+  await assertSucceeds(updateDoc(ref, { deliverLogo }));
+  await assertFails(updateDoc(doc(user('beto'), 'events/pub/sets/ana'), { deliverLogo: null }));
+  await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'events/pub/sets/ana'), { photoCount: 3 }));
+  await assertFails(updateDoc(ref, { deliverLogo: null }));
+  await assertFails(updateDoc(ref, { deliverLogo: { ...deliverLogo, pos: 'tl' } }));
+  await assertSucceeds(updateDoc(ref, { price: 300 }));
+});

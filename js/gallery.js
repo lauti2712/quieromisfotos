@@ -7,6 +7,7 @@ import { openViewer } from './viewer.js';
 import { setForSale, setUntil, loadSettings, feePercentFor } from './data.js';
 import { mpPercentFor, bibFeeFor } from './plans-core.js';
 import { computeTotals, splitPhotos, bestPrice } from './pricing.js';
+import { deliverLogoOf, posLabel } from './deliver-logo.js';
 import { favs } from './favs.js';
 import { shareLink, eventUrl } from './share.js';
 import { trackPhotoView, trackCartAdd } from './stats.js';
@@ -18,7 +19,9 @@ const PAGE = 60;
 // Cómo comprar + quién es quién (la plataforma no es la dueña de las fotos): ventana al abrir el álbum.
 // Se cierra con "Continuar" o tocando afuera; vuelve a aparecer en ese celular a los 30 días.
 const HOWTO_KEY = 'qmf-howto-hidden';
-function showHowTo(phs, evName = '') {
+// logos: 'all' | 'some' | '' — cuántos de los álbumes a la venta entregan la foto con el logo del fotógrafo.
+function showHowTo(phs, evName = '', logos = '') {
+  const clean = logos === 'all' ? 'sin las marcas de la muestra (solo con el logo del fotógrafo)' : 'sin marca de agua';
   try { if (Date.now() - Number(localStorage.getItem(HOWTO_KEY) || 0) < 30 * 86400000) return; } catch { /* nada */ }
   if (document.querySelector('dialog.howto-dlg')) return;
   const dlg = document.createElement('dialog');
@@ -26,11 +29,11 @@ function showHowTo(phs, evName = '') {
   dlg.innerHTML = `<div class="dlg-body stack howto">
       <h2 style="margin:0">📸 Cómo comprar tus fotos</h2>
       <div class="notice small" style="margin:0">🛡️ <strong>Las fotos que ves acá son muestras:</strong> están achicadas, desenfocadas y con marca de agua para protegerlas.
-        Al pagar descargás el <strong>archivo original</strong>: <strong>sin marca de agua, totalmente enfocado y en alta calidad</strong>.</div>
+        Al pagar descargás el <strong>archivo original</strong>: <strong>${clean}, totalmente enfocado y en alta calidad</strong>.${logos === 'some' ? ' Algunos fotógrafos de este evento entregan la foto con su logo: te lo avisamos en cada una.' : ''}</div>
       <ol class="howto-steps">
         <li>Tocá <strong>＋</strong> en las fotos que quieras (o <strong>Elegir varias</strong>).</li>
         <li>Tocá <strong>🛒 Ver carrito</strong>.</li>
-        <li>Pagá con <strong>Mercado Pago</strong> y descargá los originales al instante: sin marca de agua, totalmente enfocados y en alta calidad. No hace falta crear una cuenta.</li>
+        <li>Pagá con <strong>Mercado Pago</strong> y descargá los originales al instante, totalmente enfocados y en alta calidad. No hace falta crear una cuenta.</li>
       </ol>
       <p class="muted small" style="margin:0">ℹ️ <strong>Quiero Mis Fotos</strong> es la plataforma donde los fotógrafos venden sus fotos: no somos los propietarios ni quienes sacamos las fotos. Si tenés un problema con el pago o la descarga, o querés pedir la baja de una foto, <a target="_blank" rel="noopener" href="https://wa.me/5493424856528?text=${encodeURIComponent(`Hola! Les escribo por el evento "${evName}" en Quiero Mis Fotos: `)}">escribinos</a>.</p>
     </div>
@@ -167,7 +170,7 @@ export function mountGallery(box, { ev, photographers, sets, initialUid = '', in
       const st = sets.get(p.uid) || {};
       const packs = (st.packs || []).filter(k => k.qty > 1 && k.price > 0 && k.price < k.qty * st.price).sort((a, b) => a.qty - b.qty);
       return `<div class="g-price-row">💲 ${withPhotos.length > 1 ? `<strong>${esc(p.displayName)}</strong> · ` : ''}<strong>${fmtMoney(st.price)}</strong> por foto
-        ${packs.map(k => `<span class="pill ok">${k.qty} fotos x ${fmtMoney(k.price)}</span>`).join(' ')}</div>`;
+        ${packs.map(k => `<span class="pill ok">${k.qty} fotos x ${fmtMoney(k.price)}</span>`).join(' ')}${deliverLogoOf(st) ? ` <span class="pill" title="La foto que descargás lleva el logo del fotógrafo">🏷️ Con el logo del fotógrafo ${posLabel(deliverLogoOf(st).pos)}</span>` : ''}</div>`;
     }).join('') + (shown.length ? '<div class="muted small">Si llevás varias, se aplica solo la combinación más barata.</div>' : '');
     $$('[data-uid]', box).forEach(b => b.onclick = () => { state.uid = b.dataset.uid; state.sub = ''; state.selfie = null; reset(); });
     $$('[data-sub]', box).forEach(b => b.onclick = () => {
@@ -385,7 +388,7 @@ export function mountGallery(box, { ev, photographers, sets, initialUid = '', in
         <img src="${esc(p.thumbUrl)}" alt="" style="width:120px;height:120px;object-fit:cover;border-radius:12px;margin:0 auto" draggable="false">
         <h2 style="margin:0">📸 Esta foto tiene derechos de autor</h2>
         <p style="margin:0">Es de <strong>${credit(p, ph) || 'su fotógrafo'}</strong>. La vista previa tiene marca de agua y baja resolución${sale ? '.' : ', y ya no está a la venta.'}</p>
-        ${sale ? `<p style="margin:0;font-size:1.05rem">Llevala <strong>sin marca y en alta calidad</strong> por <strong>${fmtMoney(price)}</strong>.<br><span class="muted small">Descarga inmediata · 🔒 Pago seguro con Mercado Pago</span></p>` : ''}
+        ${sale ? `<p style="margin:0;font-size:1.05rem">Llevala <strong>${deliverLogoOf(set) ? 'en alta calidad, sin las marcas de la muestra (solo con el logo del fotógrafo),' : 'sin marca y en alta calidad'}</strong> por <strong>${fmtMoney(price)}</strong>.<br><span class="muted small">Descarga inmediata · 🔒 Pago seguro con Mercado Pago</span></p>` : ''}
         ${sale ? `<p style="margin:0">💛 Comprando la foto valorás el trabajo de <strong>${credit(p, ph) || 'quien la sacó'}</strong>: cada compra le permite seguir cubriendo eventos y crecer como fotógrafo.</p>` : ''}
         <p class="muted small" style="margin:0">Quitar o tapar la marca de agua es una infracción a la Ley 11.723.</p>
       </div>
@@ -605,7 +608,7 @@ export function mountGallery(box, { ev, photographers, sets, initialUid = '', in
         ${forSale(p.photographerUid)
           ? `<button class="btn ${inCart ? '' : 'primary'}" id="lb-add">${inCart ? '✓ En el carrito' : '🛒 Agregar al carrito'}</button>`
           : '<button class="btn" disabled>Ya no está a la venta</button>'}</span>
-      ${forSale(p.photographerUid) ? '<span class="lb-note">🛡️ <strong>Vista previa con marca de agua.</strong> Al comprar descargás la foto original en alta calidad: sin marca y totalmente enfocada. · 🔒 Pago seguro con Mercado Pago</span>' : ''}
+      ${forSale(p.photographerUid) ? `<span class="lb-note">🛡️ <strong>Vista previa con marca de agua.</strong> Al comprar descargás la foto original en alta calidad, totalmente enfocada y ${deliverLogoOf(set) ? `<strong>con el logo del fotógrafo ${posLabel(deliverLogoOf(set).pos)}</strong>` : 'sin marca'}. · 🔒 Pago seguro con Mercado Pago</span>` : ''}
       ${forSale(p.photographerUid) && cartSummary().tip ? `<span class="lb-note lb-tip">${esc(cartSummary().tip)}</span>` : ''}`;
     $('#lb-add', el)?.addEventListener('click', () => { toggleCart(p); rerender(); });
     $('#lb-fav', el).onclick = () => { toggleFav(p); rerender(); };
@@ -717,7 +720,8 @@ export function mountGallery(box, { ev, photographers, sets, initialUid = '', in
     dlg.showModal();
   }
 
-  if (!ev.demo && withPhotos.some(p => forSale(p.uid))) showHowTo(withPhotos.filter(p => forSale(p.uid)).map(p => byUid.get(p.uid) || { displayName: p.displayName }), ev.name);
+  if (!ev.demo && withPhotos.some(p => forSale(p.uid))) showHowTo(withPhotos.filter(p => forSale(p.uid)).map(p => byUid.get(p.uid) || { displayName: p.displayName }), ev.name,
+    (l => (l.every(Boolean) ? 'all' : l.some(Boolean) ? 'some' : ''))(withPhotos.filter(p => forSale(p.uid)).map(p => deliverLogoOf(sets.get(p.uid)))));
   const bibForm = $('#g-bib', box);
   if (bibForm) {
     bibForm.onsubmit = e => {
