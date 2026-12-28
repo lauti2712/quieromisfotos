@@ -4,7 +4,7 @@
 //   - Cada álbum usa una paleta de colores distinta (rotan en orden), así el feed no queda monótono.
 //   - Lo generado queda guardado en igPosts/{eventId}_{uid} (paleta y fotos elegidas): al volver se ve igual.
 //   - "Marcar como subido" registra la fecha y (opcional) le avisa al fotógrafo para que lo comparta.
-import { db, collection, getDocs, getDoc, doc, query, where, orderBy, limit, setDoc, updateDoc, serverTimestamp } from './fb.js';
+import { db, collection, collectionGroup, getDocs, getDoc, doc, query, where, orderBy, limit, setDoc, updateDoc, serverTimestamp } from './fb.js';
 import { $, $$, esc, toast, errMsg, fmtDate, searchTokens, parseHash } from './util.js';
 import { igHandle } from './text-core.js';
 import { loadTaxonomy } from './data.js';
@@ -12,7 +12,7 @@ import { apiPost } from './api.js';
 import { eventUrl } from './share.js';
 import { loadImg, viaApi, cover, wrap, download, toBlob, slug, FONT, ORANGE, assertCanRecord, recordCanvas } from './canvas-kit.js';
 
-const NEW_DAYS = 7;   // "Nuevo": álbumes de eventos de la última semana
+const NEW_DAYS = 7;   // "Nuevo": álbumes agregados en la última semana
 const PICK = 6;       // fotos elegidas por defecto para el carrusel
 // Tope de fotos: Instagram admite 10 imágenes por carrusel (portada + fotos + cierre).
 // Una foto por imagen: 8. Plantilla de 4 por imagen: 8 imágenes × 4 = 32.
@@ -38,9 +38,10 @@ let igFilter = 'pend';
 
 export async function viewAdminInstagram(view) {
   view.innerHTML = '<div class="spinner"></div>';
-  const [snap, postsSnap] = await Promise.all([
-    getDocs(query(collection(db, 'events'), orderBy('date', 'desc'), limit(80))),
+  const [snap, postsSnap, setsSnap] = await Promise.all([
+    getDocs(query(collection(db, 'events'), orderBy('createdAt', 'desc'), limit(300))),
     getDocs(collection(db, 'igPosts')).catch(() => null),
+    getDocs(collectionGroup(db, 'sets')).catch(() => null),
   ]);
   const posts = new Map((postsSnap?.docs || []).map(d => [d.id, d.data()]));
   const evs = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(e => (e.photoCount || 0) > 0 && e.status === 'published');
@@ -48,7 +49,11 @@ export async function viewAdminInstagram(view) {
   const users = new Map((await Promise.all(uids.map(u => getDoc(doc(db, 'users', u)).catch(() => null))))
     .filter(Boolean).map(d => [d.id, d.data() || {}]));
   const cutoff = Date.now() - NEW_DAYS * 86400000;
-  const all = evs.flatMap(ev => (ev.photographerUids || []).map(uid => ({ ev, uid, u: users.get(uid) || {}, post: posts.get(postId(ev.id, uid)) || null })));
+  // Cuándo se agregó cada álbum (no la fecha del evento): si otro fotógrafo se suma a un evento viejo, cuenta la de su álbum.
+  const addedAt = new Map((setsSnap?.docs || []).map(d => [postId(d.ref.parent.parent.id, d.id), d.data().createdAt]));
+  const ms = t => t?.toMillis?.() || 0;
+  const all = evs.flatMap(ev => (ev.photographerUids || []).map(uid => ({ ev, uid, u: users.get(uid) || {}, post: posts.get(postId(ev.id, uid)) || null, added: addedAt.get(postId(ev.id, uid)) || ev.createdAt })))
+    .sort((a, b) => ms(b.added) - ms(a.added));
   const isPosted = r => !!r.post?.postedAt;
   const draw = () => {
     const rows = all.filter(r => igFilter === 'all' || (igFilter === 'done' ? isPosted(r) : !isPosted(r)));
@@ -58,12 +63,12 @@ export async function viewAdminInstagram(view) {
       <p class="muted" style="margin-top:-6px">Elegí un álbum publicado y te armo el posteo para el Instagram de Quiero Mis Fotos: portada, carrusel con las fotos que elijas, cierre, historia, reel y el texto. Se usan las muestras protegidas (con marca de agua), no los originales. Cada álbum sale con otra paleta de colores y lo generado queda guardado.</p>
       <div class="tabs">${tabs.map(([k, l]) => `<button class="chip ${igFilter === k ? 'on' : ''}" data-igf="${k}">${l}</button>`).join('')}</div>
       <div class="stack" id="ig-list">${rows.length ? rows.map((r, i) => {
-        const nuevo = Date.parse(r.ev.date || '') >= cutoff;
+        const nuevo = ms(r.added) >= cutoff;
         const tags = r.ev.igTags || [];
         return `<div class="card row" style="justify-content:space-between;gap:10px;flex-wrap:wrap">
           <span style="min-width:0"><strong data-igname="${i}">${esc(r.ev.name || r.ev.id)}</strong> ${nuevo ? '<span class="pill ok">Nuevo</span>' : ''}
             ${isPosted(r) ? `<span class="pill ok">✓ Subido ${esc(fmtTsShort(r.post.postedAt))}</span>` : r.post ? '<span class="pill">Generado</span>' : ''}<br>
-            <span class="muted small">${esc(fmtDate(r.ev.date))} · ${esc(r.u.displayName || 'Fotógrafo')}${igOf(r.u) ? ` · @${esc(igOf(r.u))}` : ''}${tags.length ? ` · ${tags.map(t => `@${esc(t)}`).join(' ')}` : ''}</span></span>
+            <span class="muted small">${r.added ? `Agregado el ${esc(fmtTsShort(r.added))} · ` : ''}Evento: ${esc(fmtDate(r.ev.date))} · ${esc(r.u.displayName || 'Fotógrafo')}${igOf(r.u) ? ` · @${esc(igOf(r.u))}` : ''}${tags.length ? ` · ${tags.map(t => `@${esc(t)}`).join(' ')}` : ''}</span></span>
           <button class="btn ${r.post ? '' : 'primary'} sm" data-ig="${i}">${r.post ? 'Ver post' : 'Armar post'}</button>
           <div data-igout="${i}" style="width:100%"></div></div>`;
       }).join('') : `<p class="muted">${igFilter === 'pend' ? '¡No hay pendientes! Ya subiste todos los álbumes recientes.' : 'No hay álbumes en esta lista.'}</p>`}</div>`;
